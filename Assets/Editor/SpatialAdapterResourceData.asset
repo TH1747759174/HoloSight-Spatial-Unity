@@ -1,0 +1,369 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 686286754, guid: a2005d26a7dfb4db3952cf9ed3794675, type: 3}
+  m_Name: SpatialAdapterResourceData
+  m_EditorClassIdentifier: ByteDance.PICO.SpatialAdapter.Runtime.dll::ByteDance.PICO.SpatialAdapter.SpatialAdapterResourceData
+  SpatialEngineBundlePath: 
+  PrefabLookUps: []
+  TextureLookUps: []
+  MaterialLookUps:
+  - resource: {fileID: 2100000, guid: 8549c910c94140b4e89038eb43d67d73, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_696C6F.mat.glb
+  - resource: {fileID: 2100000, guid: 7edca64079843bd42a4738ed08d1ec0c, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_4_copper.mat.glb
+  - resource: {fileID: 2100000, guid: 44f56eab1d3a60b48abc0842d61372cc, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_2B2F35.mat.glb
+  - resource: {fileID: 2100000, guid: 6d1e89163ed05a1458ddab81eef86bba, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_4_carbon.mat.glb
+  - resource: {fileID: 2100000, guid: 0c2c6d7182782584188052e2fb3ebc94, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_GestureChargeMat.mat.glb
+  - resource: {fileID: 2100000, guid: aeba658aab55e9c4c9e77f405cd8424a, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_2_steel.mat.glb
+  - resource: {fileID: 2100000, guid: 43f291b30429c144cbbb2b6699aef592, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_gold.mat.glb
+  - resource: {fileID: 2100000, guid: 257c25b1eebdf1c428ae1199c7991b9a, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_amber.mat.glb
+  - resource: {fileID: 2100000, guid: 1c81e343bf07fec46849e40e1897fda1, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_1_tin.mat.glb
+  - resource: {fileID: 2100000, guid: 109a095d2f935bf4c95d5eb0452e5489, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_silicone.mat.glb
+  - resource: {fileID: 2100000, guid: 22d477967859eb645ac11fae6e66520d, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_1_amber.mat.glb
+  - resource: {fileID: 2100000, guid: d10228faef845724fb5dc9428250e196, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_4_paper.mat.glb
+  - resource: {fileID: 2100000, guid: 1ff3bd77f57342241aedc71e1b7f81dc, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_0_steel.mat.glb
+  - resource: {fileID: 2100000, guid: ba05a325cc6b8df4590df7becefa6b5e, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_2_amber.mat.glb
+  - resource: {fileID: 2100000, guid: 7953fc4afeff21541881ef044bf79405, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_1_redwire.mat.glb
+  - resource: {fileID: 2100000, guid: b598331857f7cbe40a298eb57344636b, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_copper.mat.glb
+  - resource: {fileID: 2100000, guid: 1c4972a17398597488fbdb874de23118, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_1_pouch.mat.glb
+  - resource: {fileID: 2100000, guid: 18ea16089f289fc4c8f2ebea0a107b07, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_enamel.mat.glb
+  - resource: {fileID: 2100000, guid: 0687011e26c134a4ca5b03f3806c9072, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_gold.mat.glb
+  - resource: {fileID: 2100000, guid: 31a6d677eee377d4dbb7da25c813c2b3, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_ScanBeamCore.mat.glb
+  - resource: {fileID: 2100000, guid: 57bb745430e037747aaf975737eb3990, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_5_silicone.mat.glb
+  - resource: {fileID: 2100000, guid: 4a17fb2d1e0f877478848b7567a2cb0e, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_2_carrier.mat.glb
+  - resource: {fileID: 2100000, guid: eae86db77f3498b4f9307ef03f92fb7c, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_CalibOrbRing.mat.glb
+  - resource: {fileID: 2100000, guid: c72a8e95d14decf4691c2c250115c4cc, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_carbon.mat.glb
+  - resource: {fileID: 2100000, guid: 60cd4e26f5089a941b99ccbb472374e6, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_SpecimenTether.mat.glb
+  - resource: {fileID: 2100000, guid: 4f02c7f650e440b408681775a45a50b8, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_lightpipe.mat.glb
+  - resource: {fileID: 2100000, guid: cb7c237dac73a2f4b824daa63a76f8c6, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_redwire.mat.glb
+  - resource: {fileID: 2100000, guid: e25edd678d0cda54d8f2d7f270a4866d, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_4_carbon.mat.glb
+  - resource: {fileID: 2100000, guid: f0302149428ddb349bd37f1371427f8e, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_5_paper.mat.glb
+  - resource: {fileID: 2100000, guid: bfb75faa5a1d5394bb0f73457ce32754, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_2_gold.mat.glb
+  - resource: {fileID: 2100000, guid: 0e832d2b356fa374c9bca9fdef721f2d, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_0_plastic.mat.glb
+  - resource: {fileID: 2100000, guid: a3c3b8e3ab3d52441af0b00a5e2b8bfe, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_2_mask.mat.glb
+  - resource: {fileID: 2100000, guid: f548cc6ad2445e8439e49de0ddc2313b, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_lightpipe.mat.glb
+  - resource: {fileID: 2100000, guid: b610e6a48245d4046bb8abe3cede23a4, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_4_chip.mat.glb
+  - resource: {fileID: 2100000, guid: aeae3eb54078a7e42a00c992f78d4781, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_CageCyan.mat.glb
+  - resource: {fileID: 2100000, guid: 52c40786ff558b74b9179b34f874cc06, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_chip.mat.glb
+  - resource: {fileID: 2100000, guid: cc4c26d95e47e0943a6a983f6dd604ec, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_2_chip.mat.glb
+  - resource: {fileID: 2100000, guid: b729f18c58d11ff4ca98d08137089a48, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_ReticleCyan.mat.glb
+  - resource: {fileID: 2100000, guid: 1221b08fc28d59b4faf1bf7213bc7a8b, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_1_plastic.mat.glb
+  - resource: {fileID: 2100000, guid: e6ab2defad5ab1148a343c9337060d98, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_irglass.mat.glb
+  - resource: {fileID: 2100000, guid: 0a2e2a65cda8fb24b84428ceb91910fa, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_E6E6E2.mat.glb
+  - resource: {fileID: 2100000, guid: 021624f01f358e24b97f2af24b232033, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_chip.mat.glb
+  - resource: {fileID: 2100000, guid: ecccf1318be7da74c98f8ce1d0a42a13, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_copper.mat.glb
+  - resource: {fileID: 2100000, guid: d9275b0819a3a7140b84d4d57e976d0c, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_gold.mat.glb
+  - resource: {fileID: 2100000, guid: ec463a750ec6bc0429d875d01b9957df, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_2_tin.mat.glb
+  - resource: {fileID: 2100000, guid: 2ba15a7b94775884e81442aef7411303, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_tin.mat.glb
+  - resource: {fileID: 2100000, guid: e57bf4fc1fa8d6d4ebd6e33322d15646, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_5_gold.mat.glb
+  - resource: {fileID: 2100000, guid: e0fe5800cfa1dcd4a84b499478768ca3, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_2_steel.mat.glb
+  - resource: {fileID: 2100000, guid: b6aec9f682414a740a9c3475d5f41f29, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_steel.mat.glb
+  - resource: {fileID: 2100000, guid: e59fce44367c46346b4d3c66ab2a642e, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_2_carrier.mat.glb
+  - resource: {fileID: 2100000, guid: 5d5388c6d38421a4a96a069b18b4eb9b, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_2_mask.mat.glb
+  - resource: {fileID: 2100000, guid: b3ed809f9e2d5e948afa51f2d9f8be97, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_silicone.mat.glb
+  - resource: {fileID: 2100000, guid: c68708a6fe062c64a8e3c27e557a799a, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_enamel.mat.glb
+  - resource: {fileID: 2100000, guid: e5a0b425941e69a40bdd2b8c6f26235f, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_SleeveCharcoal.mat.glb
+  - resource: {fileID: 2100000, guid: 35f22bfacc51e934bb218e5cae2bfb3a, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_carbon.mat.glb
+  - resource: {fileID: 2100000, guid: cbbef21883cc2ec48b99ab6d44c25a30, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_121418.mat.glb
+  - resource: {fileID: 2100000, guid: 26bdd4fdb86fdd646a1cffb6eaa892f9, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_mask.mat.glb
+  - resource: {fileID: 2100000, guid: 52921fab2fe591b438696ac746cce3b7, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_1_plastic.mat.glb
+  - resource: {fileID: 2100000, guid: 5dd3838fe039b034fa1e602c9571b8e1, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_1_amber.mat.glb
+  - resource: {fileID: 2100000, guid: 9365e3d9deaa27e4f91facf33f2c8dee, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_5_gold.mat.glb
+  - resource: {fileID: 2100000, guid: 29285142fde9bee4086e5e0e14c619ca, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_1_steel.mat.glb
+  - resource: {fileID: 2100000, guid: bdd203bdcb4082d42b0f2d34fc85a404, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_5_tin.mat.glb
+  - resource: {fileID: 2100000, guid: 93ac3abc6083ae14490be02b3571fc0e, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_5_silicone.mat.glb
+  - resource: {fileID: 2100000, guid: 8e9f5b0aea3945841825d3b90da9eee8, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_carrier.mat.glb
+  - resource: {fileID: 2100000, guid: 930d0b00b0b45374f8e19ec107f18b39, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_4_steel.mat.glb
+  - resource: {fileID: 2100000, guid: b427b9d19d1dd314ab93468336bc14e0, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_plastic.mat.glb
+  - resource: {fileID: 2100000, guid: 694e5a7c49b1b294cb0cf0860840c067, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_PedestalDisc.mat.glb
+  - resource: {fileID: 2100000, guid: 7a678fd297f8d9246a9ebe0a7e29c85d, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_4_plastic.mat.glb
+  - resource: {fileID: 2100000, guid: 3aebd96e8f5bacb45a387d354ad2d0a8, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_ScanSparkParticle.mat.glb
+  - resource: {fileID: 2100000, guid: e438ff208446ff046860f050e24803f3, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_carbon.mat.glb
+  - resource: {fileID: 2100000, guid: f059b4c837fae56459ed79ac1927e35b, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_ScanBeamGlow.mat.glb
+  - resource: {fileID: 2100000, guid: 45fb0140e53818840a5b487743ed1f93, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_tin.mat.glb
+  - resource: {fileID: 2100000, guid: cfa469ba8295dcb45b1c1300ffd3c64f, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_2_paper.mat.glb
+  - resource: {fileID: 2100000, guid: 8c29adf6d7bb43b42ab3e3cbd256d038, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_lightpipe.mat.glb
+  - resource: {fileID: 2100000, guid: 62c2223818700774cb86bbdee10ed8a4, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_1_pouch.mat.glb
+  - resource: {fileID: 2100000, guid: 6f974b3d07cc7bd43b203048c6db6534, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_2_gold.mat.glb
+  - resource: {fileID: 2100000, guid: 84df42a326d3eb247b7fd24ccb30bc87, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_chip.mat.glb
+  - resource: {fileID: 2100000, guid: bd098c7893084bf42998d40bac9440d6, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_mask.mat.glb
+  - resource: {fileID: 2100000, guid: 1b05710009f74a9448c0301913579f73, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_silicone.mat.glb
+  - resource: {fileID: 2100000, guid: 30b1a1851f1f7dc45a59aef5c78a229c, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_0_chip.mat.glb
+  - resource: {fileID: 2100000, guid: 6859b5439e7f156498dd5d45f409792d, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_1_silicone.mat.glb
+  - resource: {fileID: 2100000, guid: 6ec081f5e24d4c64eae4487e0dd45a9a, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_F1F0ED.mat.glb
+  - resource: {fileID: 2100000, guid: 3a96ee71529fe46488c1faea87e49f96, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_paper.mat.glb
+  - resource: {fileID: 2100000, guid: c48ffd8db5febff4187b11d2cd7810d3, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_amber.mat.glb
+  - resource: {fileID: 2100000, guid: 3baaf80288508c346984278437c47ede, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_1B181F.mat.glb
+  - resource: {fileID: 2100000, guid: 7e857d6b2a3bda547bab00873c2e61c1, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_mask.mat.glb
+  - resource: {fileID: 2100000, guid: 431908839327e73489e085133cc60a38, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_paper.mat.glb
+  - resource: {fileID: 2100000, guid: 8393d9fbefa760643a477d40b557847e, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_5_chip.mat.glb
+  - resource: {fileID: 2100000, guid: 915bbe90ea856f244b495a8e44fd557d, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_plastic.mat.glb
+  - resource: {fileID: 2100000, guid: 6acfd431c8b8bfe4e97c1f9a549e3759, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_2_amber.mat.glb
+  - resource: {fileID: 2100000, guid: 96160a16a471c50408dba5c1a4914eaa, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_CalloutLine.mat.glb
+  - resource: {fileID: 2100000, guid: 56488e4f5c7bb5546bdff3980a5f2f11, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_4_copper.mat.glb
+  - resource: {fileID: 2100000, guid: ecb122f6f296abe4b92266e309d6d3b4, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_5_steel.mat.glb
+  - resource: {fileID: 2100000, guid: 3899d48f15ec2ea4294eff54e9fc4f3b, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_PedestalRingOuter.mat.glb
+  - resource: {fileID: 2100000, guid: 23592016916d5cc4e80ae8a8c2900c8e, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_4_gold.mat.glb
+  - resource: {fileID: 2100000, guid: 450af6ea2de46d54f91f5123c57b0864, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_1_silicone.mat.glb
+  - resource: {fileID: 2100000, guid: e99c1f06fe6966b41b0fe7aaeb2f11b3, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_CalibOrbCore.mat.glb
+  - resource: {fileID: 2100000, guid: 045824cb230eff748baddb21ee8a62bf, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_plastic.mat.glb
+  - resource: {fileID: 2100000, guid: 963719cfeb576f440b973c19a87d5df5, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_4_tin.mat.glb
+  - resource: {fileID: 2100000, guid: 74e34daf91529dc47a6146afbaa92a71, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_carrier.mat.glb
+  - resource: {fileID: 2100000, guid: 202aa589d99b08d4b847ac9018bcd0f5, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_2_chip.mat.glb
+  - resource: {fileID: 2100000, guid: 29bb6cbec11089242aaba100a2bff6b7, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_mask.mat.glb
+  - resource: {fileID: 2100000, guid: c3edd38cd2e79bd4caa003ae7c4c395c, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_191B1E.mat.glb
+  - resource: {fileID: 2100000, guid: 03ac1cb01549e414498c201f5c65d1e4, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_1_paper.mat.glb
+  - resource: {fileID: 2100000, guid: a531129921ae765448d383af6aa8de78, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_PedestalRingInner.mat.glb
+  - resource: {fileID: 2100000, guid: 0628eb3019c4a5240a03c2ba7bd3602a, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_5_tin.mat.glb
+  - resource: {fileID: 2100000, guid: 90201d2f55f544c4c9e248845482c900, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_5_paper.mat.glb
+  - resource: {fileID: 2100000, guid: 31ebcc4ce7094ac4db36a4d2a20bd065, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_4_steel.mat.glb
+  - resource: {fileID: 2100000, guid: d326eb1b595bc604bb51176389283803, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_irglass.mat.glb
+  - resource: {fileID: 2100000, guid: d749f33042b71eb48a6f239162a1f01a, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_5_chip.mat.glb
+  - resource: {fileID: 2100000, guid: 3e142fb46a5c9ba408d40d7371281e31, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_1_chip.mat.glb
+  - resource: {fileID: 2100000, guid: 7e98c6f72a9225e43b5847553a060237, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_76797C.mat.glb
+  - resource: {fileID: 2100000, guid: 53918b7bd9f29e2459c2e4b4e4c05c4f, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_4_mask.mat.glb
+  - resource: {fileID: 2100000, guid: 27d3301d2d20ac84cafb9ec0118b2141, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_carbon.mat.glb
+  - resource: {fileID: 2100000, guid: 38794badaa62b5d4099d7518d0b75426, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_2_tin.mat.glb
+  - resource: {fileID: 2100000, guid: 4899ab32817acc344b56bb111642d4df, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_979386.mat.glb
+  - resource: {fileID: 2100000, guid: 64858d130735e8745902c9e9c52d777a, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_gold.mat.glb
+  - resource: {fileID: 2100000, guid: 22a60d8031fc93d4d87f556becff30f0, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_4_gold.mat.glb
+  - resource: {fileID: 2100000, guid: 4e82da3b0c497c44792fbea7f7c9b0d3, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_lightpipe.mat.glb
+  - resource: {fileID: 2100000, guid: aefd479494d7e28418183d29eeeddfce, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_chip.mat.glb
+  - resource: {fileID: 2100000, guid: a99b4423645ed8a4fbf00c091dc7a710, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_4_chip.mat.glb
+  - resource: {fileID: 2100000, guid: 255f7867d3e8a664d9b8b93a2ac8a0db, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_0_plastic.mat.glb
+  - resource: {fileID: 2100000, guid: 37523606bef538041b422700754e0886, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_5_steel.mat.glb
+  - resource: {fileID: 2100000, guid: 5d6f862aa217a69448ce2e210c25cb67, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_4_plastic.mat.glb
+  - resource: {fileID: 2100000, guid: 34a4752696a4c454d93abf455405ffb6, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_ReticleCore.mat.glb
+  - resource: {fileID: 2100000, guid: c758e09a2aa81c045929a34032766df9, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_SnapHaloMat.mat.glb
+  - resource: {fileID: 2100000, guid: 0de0601e1d04aad46ae4bdabef54cfa2, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_1_paper.mat.glb
+  - resource: {fileID: 2100000, guid: c54de67c2015fbc428957449b26bdc9d, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_silicone.mat.glb
+  - resource: {fileID: 2100000, guid: 78146db3432ee0d46af86706b7fd2a16, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_plastic.mat.glb
+  - resource: {fileID: 2100000, guid: eab95f1845dd17846806802553168a5e, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_1_redwire.mat.glb
+  - resource: {fileID: 2100000, guid: 817a4e464d4a52448b0712db4255eb79, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_amber.mat.glb
+  - resource: {fileID: 2100000, guid: 215c8b42aaa81f4498c7ebd0ae8e2261, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_StudioMatSlate.mat.glb
+  - resource: {fileID: 2100000, guid: b22f9de4e679eb848802a7d504a3de76, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_1_steel.mat.glb
+  - resource: {fileID: 2100000, guid: 8bffd190fd782614e9db971fc324af97, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_2B4A3A.mat.glb
+  - resource: {fileID: 2100000, guid: 90e95389f9202384cb682809e835485d, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_steel.mat.glb
+  - resource: {fileID: 2100000, guid: 0d520c0b9f9604d4da497e102cbe22c3, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_4_mask.mat.glb
+  - resource: {fileID: 2100000, guid: cf9284ecec894944f8de967d2e75f798, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_StudioDeskLight.mat.glb
+  - resource: {fileID: 2100000, guid: db5e63bf1ab1a6f459eaa9b33149234c, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_1D1F24.mat.glb
+  - resource: {fileID: 2100000, guid: 829a3916f080b5f4c844aaf41d976717, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_redwire.mat.glb
+  - resource: {fileID: 2100000, guid: c093dfb3f369ce649b5add374e308d8d, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_0_chip.mat.glb
+  - resource: {fileID: 2100000, guid: 91aa066443f405c4ea1fc136a6c9c2b0, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_5_blueflex.mat.glb
+  - resource: {fileID: 2100000, guid: 22679ff7ee2dc474799ea91ffdeedf20, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_D6D5D0.mat.glb
+  - resource: {fileID: 2100000, guid: 5336bfa2d51fa3f4091dc3e35ae50d9d, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_0_steel.mat.glb
+  - resource: {fileID: 2100000, guid: 0ae77aa957dca0a4abd733a2902f41e4, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_steel.mat.glb
+  - resource: {fileID: 2100000, guid: 266ae97ba945fe84bbc64460fdc928d0, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_1_tin.mat.glb
+  - resource: {fileID: 2100000, guid: 97b32fc2820f01e47929b97d3400ea97, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_4_trace.mat.glb
+  - resource: {fileID: 2100000, guid: d4f10bc41106dde4d9d18831721feebd, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_TapRippleCyan.mat.glb
+  - resource: {fileID: 2100000, guid: 09e48dbc5c67f1747924808ecbf1499e, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_4_paper.mat.glb
+  - resource: {fileID: 2100000, guid: 587e9ea8d231075498e6d47cead2e75f, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_tin.mat.glb
+  - resource: {fileID: 2100000, guid: 681a77d5d0876914b8ef7cc201ebb3de, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_6_paper.mat.glb
+  - resource: {fileID: 2100000, guid: e651de1736ba3834b94510f686cc6a9b, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_4_trace.mat.glb
+  - resource: {fileID: 2100000, guid: 7516838e49eb8204aa37b109373aeb99, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_amber.mat.glb
+  - resource: {fileID: 2100000, guid: cbee29eb672163b4f91771951093c519, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_1_chip.mat.glb
+  - resource: {fileID: 2100000, guid: 9b5c06ceac1a3fa4fa430a6564a6a92d, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_2_paper.mat.glb
+  - resource: {fileID: 2100000, guid: 110df3984358bfd479fd6635b573243a, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_3_paper.mat.glb
+  - resource: {fileID: 2100000, guid: 7525cce7124f1c94d8859ffc9f8556d1, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_3_steel.mat.glb
+  - resource: {fileID: 2100000, guid: 281412854f2bf164594756117af5f2f4, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_4_tin.mat.glb
+  - resource: {fileID: 2100000, guid: eb95fc2b21af3bf4cae99e16d630d915, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_XRay_6_tin.mat.glb
+  - resource: {fileID: 2100000, guid: 0b3cb1ef82603aa449b9c42cdee98bc8, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_DDDEDD.mat.glb
+  - resource: {fileID: 2100000, guid: 2c894a19a289b244c82a8c35ffc3dca5, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_HumanHandSkin.mat.glb
+  - resource: {fileID: 2100000, guid: 1399278cc5282e44982d0cb1241830e8, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Solid_5_blueflex.mat.glb
+  - resource: {fileID: 2100000, guid: 9391c46e4c405154abe75dbe4676cf81, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\Materials\SD_Phys_1F2226.mat.glb
+  - resource: {fileID: 4769371151739455264, guid: 7531fbdc1f19b1740a7a0d85bf20d85c, type: 2}
+    path: SpatialAdapterExport\Assets\SpatialDemo\SpatialDemo_CJK_SDF.asset.glb
+  - resource: {fileID: 2103686, guid: c41005c129ba4d66911b75229fd70b45, type: 2}
+    path: SpatialAdapterExport\Assets\TextMesh Pro\Resources\Sprite Assets\EmojiOne.asset.glb
+  - resource: {fileID: 2180264, guid: 2e498d1c8094910479dc3e1b768306a4, type: 2}
+    path: SpatialAdapterExport\Assets\TextMesh Pro\Resources\Fonts & Materials\LiberationSans
+      SDF - Fallback.asset.glb
+  - resource: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+    path: SpatialAdapterExport\Assets\TextMesh Pro\Resources\Fonts & Materials\LiberationSans
+      SDF.asset.glb
+  - resource: {fileID: 2100000, guid: e73a58f6e2794ae7b1b7e50b7fb811b0, type: 2}
+    path: SpatialAdapterExport\Assets\TextMesh Pro\Resources\Fonts & Materials\LiberationSans
+      SDF - Drop Shadow.mat.glb
+  - resource: {fileID: 2180264, guid: 2e498d1c8094910479dc3e1b768306a4, type: 2}
+    path: SpatialAdapterExport\Assets\TextMesh Pro\Resources\Fonts & Materials\LiberationSans
+      SDF - Fallback.asset.glb
+  - resource: {fileID: 2100000, guid: 79459efec17a4d00a321bdcc27bbc385, type: 2}
+    path: SpatialAdapterExport\Assets\TextMesh Pro\Resources\Fonts & Materials\LiberationSans
+      SDF - Outline.mat.glb
+  - resource: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+    path: SpatialAdapterExport\Assets\TextMesh Pro\Resources\Fonts & Materials\LiberationSans
+      SDF.asset.glb
+  - resource: {fileID: 2103686, guid: c41005c129ba4d66911b75229fd70b45, type: 2}
+    path: SpatialAdapterExport\Assets\TextMesh Pro\Resources\Sprite Assets\EmojiOne.asset.glb
+  ShaderGraphLookUps: []
+  ShaderGraphResourcePaths: []
+  DefaultSpatialCameraConfiguration: {fileID: 11400000, guid: 7bf278742d7ab4f58aa7195695c41f38, type: 2}

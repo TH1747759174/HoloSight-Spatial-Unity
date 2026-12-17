@@ -1,0 +1,6 @@
+{
+  "picoAppId": "",
+  "preferPicoSpeechService": true,
+  "listenWindowMs": 6000,
+  "languageTag": "zh-CN"
+}
