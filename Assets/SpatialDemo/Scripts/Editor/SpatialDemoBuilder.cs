@@ -654,7 +654,7 @@ namespace SpatialDemo.Editor
             }
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.holosight.spatialdemo");
             PlayerSettings.productName = "透视工坊 · HoloSight";
-            PlayerSettings.bundleVersion = "V1.0.0";
+            PlayerSettings.bundleVersion = "V1.1.0";
             PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel29;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
