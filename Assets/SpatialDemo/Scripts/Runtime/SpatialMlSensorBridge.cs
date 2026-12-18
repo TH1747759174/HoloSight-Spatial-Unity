@@ -74,7 +74,13 @@ namespace SpatialDemo.Runtime
         private bool _leftUseB, _depthUseB;
         private float _nextLeftPreviewTime, _nextDepthPreviewTime;
         private bool _loggedHwVstCalib, _loggedHwDepthCalib;
-        private bool _hwCalibLocked;
+        // Local submission times only. DepthOperator has no exposure timestamp.
+        public long FrameId { get; private set; }
+        public double FrameSubmittedAt { get; private set; }
+        public double DepthSubmittedAt { get; private set; }
+        public bool FreshDepth => IsDepthReady && (!IsHardwareMode ||
+            TrackingPolicy.DepthFresh(Time.realtimeSinceStartupAsDouble, FrameSubmittedAt, DepthSubmittedAt));
+        private bool _intrinsicsReady;
         private bool _hwHasValidLeftOp;
         private Pose _hwCachedLeftOpPose = Pose.identity;
         private bool _handPermRequested;
@@ -109,7 +115,7 @@ namespace SpatialDemo.Runtime
         private Provider _smrProvider;
         private Pipeline _vstPipeline;
         private TensorMapping _vstMap;
-        private Tensor _gLeftImg, _gRightImg, _gCamMat, _gLeftWorldMat, _gRightWorldMat;
+        private Tensor _gLeftImg, _gCamMat, _gLeftWorldMat, _gRightWorldMat;
 
         private Pipeline _depthPipeline;
         private TensorMapping _depthMap;
@@ -118,6 +124,10 @@ namespace SpatialDemo.Runtime
         private bool _depthPipelineOk;
         private bool _vstSubmitted;
         private bool _depthSubmitted;
+        private double _vstSubmitTime, _depthSubmitTime, _retryCalibrationAt;
+        private int _generation;
+        private bool _headReady;
+        private bool _focused = true;
         private Pose _pendingVstHmdPose = Pose.identity;
         private float _hardwareStereoBaseline = 0.064f;
         private float _permRetryTimer;
@@ -160,6 +170,11 @@ namespace SpatialDemo.Runtime
                 InitEditorSimulation();
             }
             _started = true;
+        }
+
+        private void OnEnable()
+        {
+            if (_started && !IsHardwareMode) InitEditorSimulation();
         }
 
         private void OnDisable()
@@ -234,6 +249,8 @@ namespace SpatialDemo.Runtime
         private void OnApplicationFocus(bool hasFocus)
         {
 #if !ENABLE_PICO_OPENXR_SDK && UNITY_ANDROID && !UNITY_EDITOR
+            _focused = hasFocus;
+            InvalidateFrames();
             if (hasFocus && _started && IsHardwareMode && _smrProvider == null)
             {
                 TryRequestPermissionsAndInitSpatialMl();
@@ -329,23 +346,20 @@ namespace SpatialDemo.Runtime
                 var imgShape = new TensorShape(VstHeight, VstWidth);
                 var mat3Shape = new TensorShape(3, 3);
                 var mat4Shape = new TensorShape(4, 4);
-                var tsShape = new TensorShape(4);
+                var tsShape = new TensorShape(1);
 
                 _gLeftImg       = _smrProvider.CreateTensor<byte, Matrix>(3, imgShape);
-                _gRightImg      = _smrProvider.CreateTensor<byte, Matrix>(3, imgShape);
                 _gCamMat        = _smrProvider.CreateTensor<float, Matrix>(1, mat3Shape);
                 _gLeftWorldMat  = _smrProvider.CreateTensor<float, Matrix>(1, mat4Shape);
                 _gRightWorldMat = _smrProvider.CreateTensor<float, Matrix>(1, mat4Shape);
 
                 var lLeftRef       = _vstPipeline.CreateTensorReference<byte, Matrix>(3, imgShape);
-                var lRightRef      = _vstPipeline.CreateTensorReference<byte, Matrix>(3, imgShape);
                 var lCamRef        = _vstPipeline.CreateTensorReference<float, Matrix>(1, mat3Shape);
-                var lTsLocal       = _vstPipeline.CreateTensor<int, TimeStamp>(1, tsShape);
+                var lTsLocal       = _vstPipeline.CreateTensor<int, TimeStamp>(4, tsShape);
                 var lLeftWorldRef  = _vstPipeline.CreateTensorReference<float, Matrix>(1, mat4Shape);
                 var lRightWorldRef = _vstPipeline.CreateTensorReference<float, Matrix>(1, mat4Shape);
 
                 var vstOp = _vstPipeline.CreateOperator<RectifiedVstAccessOperator>();
-                vstOp.SetResult("right image", lRightRef);
                 vstOp.SetResult("left image", lLeftRef);
                 vstOp.SetResult("timestamp", lTsLocal);
                 vstOp.SetResult("camera matrix", lCamRef);
@@ -357,7 +371,6 @@ namespace SpatialDemo.Runtime
 
                 _vstMap = _vstPipeline.CreateTensorMapping();
                 _vstMap.Set(lLeftRef,       _gLeftImg);
-                _vstMap.Set(lRightRef,      _gRightImg);
                 _vstMap.Set(lCamRef,        _gCamMat);
                 _vstMap.Set(lLeftWorldRef,  _gLeftWorldMat);
                 _vstMap.Set(lRightWorldRef, _gRightWorldMat);
@@ -409,6 +422,7 @@ namespace SpatialDemo.Runtime
             if (IsHardwareMode)
             {
 #if !ENABLE_PICO_OPENXR_SDK && UNITY_ANDROID && !UNITY_EDITOR
+                if (!_focused) return;
                 if (_smrProvider == null)
                 {
                     TryRequestPermissionsAndInitSpatialMl();
@@ -423,6 +437,22 @@ namespace SpatialDemo.Runtime
                 TickEditorSimulation();
             }
         }
+
+#if UNITY_EDITOR
+        public void PublishTestFrame(RgbView view, DepthFrame depth, double submitted, Pose camera)
+        {
+            LatestLeftView = view;
+            LatestRightView = default;
+            HasRightEye = false;
+            IsVstReady = view.IsValid;
+            IsDepthReady = depth.IsValid;
+            _latestDepthFrame = depth;
+            FrameSubmittedAt = DepthSubmittedAt = submitted;
+            LatestLeftCamWorldPose = camera;
+            HasCameraWorldPose = true;
+            FrameId++;
+        }
+#endif
 
         /// <summary>
         /// Deterministic Editor-only sensor capture tick for zero-cheat closed-loop tracking benchmarks.
@@ -493,18 +523,19 @@ namespace SpatialDemo.Runtime
 #if PICO_MS_SDK
             Pose hmd = Pose.identity;
             SpatialAdapterRuntime.GetHMDPose(ref hmd);
-            if (hmd.rotation != default && (hmd.rotation.x != 0f || hmd.rotation.y != 0f || hmd.rotation.z != 0f || hmd.rotation.w != 0f))
-                return hmd;
-#endif
+            return hmd;
+#else
             Camera c = Camera.main;
-            return c != null ? new Pose(c.transform.position, c.transform.rotation) : Pose.identity;
+            return c != null ? new Pose(c.transform.position, c.transform.rotation) : default;
+#endif
         }
 
+#endif
         /// <summary>
         /// Converts a 4x4 row-major right-handed OpenGL matrix (+X right, +Y up, -Z forward) from SpatialML
         /// into a Unity left-handed rigid Pose (+X right, +Y up, +Z forward) via S * M_RH * S where S = diag(1,1,-1,1).
         /// </summary>
-        private static bool TryConvertRhRowMajorToUnityPose(float[] wMat, out Pose unityPose)
+        public static bool TryConvertRhRowMajorToUnityPose(float[] wMat, out Pose unityPose)
         {
             unityPose = Pose.identity;
             if (wMat == null || wMat.Length < 16) return false;
@@ -529,10 +560,34 @@ namespace SpatialDemo.Runtime
             if (rSq < 0.25f || rSq > 4.0f || uSq < 0.25f || uSq > 4.0f || fSq < 0.25f || fSq > 4.0f) return false;
             Vector3 fNorm = forward / Mathf.Sqrt(fSq);
             Vector3 uNorm = up / Mathf.Sqrt(uSq);
-            if (Vector3.Cross(uNorm, fNorm).sqrMagnitude < 0.25f) return false;
+            if (Mathf.Abs(rSq - 1f) > .04f || Mathf.Abs(uSq - 1f) > .04f || Mathf.Abs(fSq - 1f) > .04f ||
+                Mathf.Abs(Vector3.Dot(uNorm, fNorm)) > .02f ||
+                Vector3.Dot(Vector3.Cross(uNorm, fNorm), right.normalized) < .999f ||
+                Mathf.Abs(wMat[15] - 1f) > .01f || Mathf.Abs(wMat[12]) + Mathf.Abs(wMat[13]) + Mathf.Abs(wMat[14]) > .01f)
+                return false;
 
             unityPose = new Pose(new Vector3(m[0, 3], m[1, 3], m[2, 3]), Quaternion.LookRotation(fNorm, uNorm));
             return true;
+        }
+
+#if !ENABLE_PICO_OPENXR_SDK && UNITY_ANDROID && !UNITY_EDITOR
+        private void InvalidateFrames()
+        {
+            _generation++;
+            _vstSubmitted = _depthSubmitted = _headReady = false;
+            HasRightEye = IsVstReady = IsDepthReady = HasCameraWorldPose = false;
+        }
+
+        private void SubmitVst()
+        {
+            Pose head = ReadCurrentHmdStagePose();
+            _vstSubmitted = false;
+            if (!TrackingPolicy.HeadReady(head, _headReady)) return;
+            _headReady = true;
+            _pendingVstHmdPose = head;
+            _vstSubmitTime = Time.realtimeSinceStartupAsDouble;
+            _vstPipeline.Execute(_vstMap);
+            _vstSubmitted = true;
         }
 
         private async Task PollVstFrameAsync()
@@ -540,38 +595,41 @@ namespace SpatialDemo.Runtime
             _vstBusy = true;
             try
             {
-                // 1-Frame Pipelined Submit-Then-Readback:
-                // SecureMRBackendSpatial.ReadbackBufferAsync reads shared memory immediately without blocking;
-                // reading frame N-1 on tick N guarantees SSMR had a full ~33ms frame window to finish cleanly!
                 if (!_vstSubmitted)
                 {
-                    _pendingVstHmdPose = ReadCurrentHmdStagePose();
-                    _vstPipeline.Execute(_vstMap);
-                    _vstSubmitted = true;
+                    SubmitVst();
                     return;
                 }
-
+                int generation = _generation;
+                double submitted = _vstSubmitTime;
                 Pose captureHmdPose = _pendingVstHmdPose;
                 byte[] leftBytes = await _gLeftImg.ReadbackBufferAsync<byte>(5);
-                byte[] rightBytes = null;
-                float[] kMat = null;
-                float[] wLeftMat = null;
-                float[] wRightMat = null;
-
-                // Read static intrinsics & extrinsics only until calibrated (avoids 4 redundant async readbacks + 921KB right-eye copy every frame!)
-                if (!_hwCalibLocked)
+                if (generation != _generation) return;
+                float[] kMat = _intrinsicsReady ? null : await _gCamMat.ReadbackBufferAsync<float>(5);
+                if (generation != _generation) return;
+                if (!_hwHasValidLeftOp && Time.realtimeSinceStartupAsDouble >= _retryCalibrationAt)
                 {
-                    rightBytes = await _gRightImg.ReadbackBufferAsync<byte>(5);
-                    kMat       = await _gCamMat.ReadbackBufferAsync<float>(5);
-                    wLeftMat   = await _gLeftWorldMat.ReadbackBufferAsync<float>(5);
-                    wRightMat  = await _gRightWorldMat.ReadbackBufferAsync<float>(5);
+                    _retryCalibrationAt = Time.realtimeSinceStartupAsDouble + 1.0;
+                    float[] left = await _gLeftWorldMat.ReadbackBufferAsync<float>(5);
+                    if (generation != _generation) return;
+                    float[] right = await _gRightWorldMat.ReadbackBufferAsync<float>(5);
+                    if (generation != _generation) return;
+                    bool leftOk = TryConvertRhRowMajorToUnityPose(left, out Pose l);
+                    bool rightOk = TryConvertRhRowMajorToUnityPose(right, out Pose r);
+                    float baseline = Vector3.Distance(l.position, r.position);
+                    if (leftOk && rightOk && baseline > .035f && baseline < .110f)
+                        _hardwareStereoBaseline = baseline;
+                    // Spatial mode returns a fixed camera-to-head pose, not a Stage pose.
+                    _hwHasValidLeftOp = leftOk && l.position.sqrMagnitude > 1e-6f &&
+                        l.position.magnitude < .22f && Quaternion.Angle(Quaternion.identity, l.rotation) < 35f;
+                    if (_hwHasValidLeftOp) _hwCachedLeftOpPose = l;
+                    Debug.Log($"[HoloSight CALIB] leftRigid={leftOk} rightRigid={rightOk} hasOp={_hwHasValidLeftOp} E={l.position:F4} rot={l.rotation.eulerAngles} measuredBaseline={baseline:F4} hmd={captureHmdPose.position}");
                 }
 
-                // Immediately submit next frame with fresh capture-time HMD Stage pose!
-                _pendingVstHmdPose = ReadCurrentHmdStagePose();
-                _vstPipeline.Execute(_vstMap);
-
-                if (!_hwCalibLocked && kMat != null && kMat.Length >= 9 && kMat[0] > 10f && kMat[4] > 10f)
+                SubmitVst();
+                if (kMat != null && kMat.Length >= 9 && kMat[0] > 10f && kMat[4] > 10f &&
+                    kMat[0] < 10000f && kMat[4] < 10000f && kMat[2] > 0 && kMat[5] > 0 &&
+                    kMat[2] < 10000f && kMat[5] < 10000f)
                 {
                     float rawFx = kMat[0];
                     float rawFy = kMat[4];
@@ -592,26 +650,16 @@ namespace SpatialDemo.Runtime
                     _cx = rawCx;
                     _cy = (VstHeight - 1) - rawCy;
 
-                    bool hasLeftOp  = TryConvertRhRowMajorToUnityPose(wLeftMat, out Pose leftOpPose);
-                    bool hasRightOp = TryConvertRhRowMajorToUnityPose(wRightMat, out Pose rightOpPose);
-                    if (hasLeftOp && hasRightOp)
-                    {
-                        float baseline = Vector3.Distance(leftOpPose.position, rightOpPose.position);
-                        if (baseline > 0.035f && baseline < 0.110f) _hardwareStereoBaseline = baseline;
-                    }
-                    if (hasLeftOp && leftOpPose.position.magnitude < 0.22f && Quaternion.Angle(Quaternion.identity, leftOpPose.rotation) < 35f)
-                    {
-                        _hwHasValidLeftOp = true;
-                        _hwCachedLeftOpPose = leftOpPose;
-                    }
-                    else
-                    {
-                        _hwHasValidLeftOp = false;
-                    }
-                    _hwCalibLocked = true;
+                    _intrinsicsReady = true;
                 }
 
-                // Compose fixed camera-to-head extrinsic with capture-time HMD Stage pose (or clean stereo left-eye offset):
+                // Publish pixels and pose together. Never advance pose on a failed read.
+                if (!_intrinsicsReady || Time.realtimeSinceStartupAsDouble - submitted > TrackingPolicy.MaxAge ||
+                    !DecodeRgbTopDownToUnityBottomUp(leftBytes, _leftPixels, VstWidth, VstHeight)) return;
+                HasRightEye = false;
+                LatestRightView = default;
+                FrameSubmittedAt = submitted;
+                FrameId++;
                 if (_hwHasValidLeftOp)
                 {
                     LatestLeftCamWorldPose = new Pose(
@@ -629,42 +677,29 @@ namespace SpatialDemo.Runtime
                     HasCameraWorldPose = true;
                 }
 
-                if (DecodeRgbTopDownToUnityBottomUp(leftBytes, _leftPixels, VstWidth, VstHeight))
+                LatestLeftView = new RgbView(VstWidth, VstHeight, _fx, _fy, _cx, _cy, Matrix4x4.identity, _leftPixels);
+                IsVstReady = true;
+                // Only upload RawImage preview when Diagnostics HUD is open (throttled to ~6Hz + double-buffered for PICO Spatial RawImageManager!)
+                if (PreviewUploadEnabled && Time.unscaledTime >= _nextLeftPreviewTime)
                 {
-                    LatestLeftView = new RgbView(VstWidth, VstHeight, _fx, _fy, _cx, _cy, Matrix4x4.identity, _leftPixels);
-                    // Only upload RawImage preview when Diagnostics HUD is open (throttled to ~6Hz + double-buffered for PICO Spatial RawImageManager!)
-                    if (PreviewUploadEnabled && Time.unscaledTime >= _nextLeftPreviewTime)
-                    {
-                        _nextLeftPreviewTime = Time.unscaledTime + 0.16f;
-                        _leftUseB = !_leftUseB;
-                        Texture2D dstTex = _leftUseB ? _leftTexB : _leftTexA;
-                        dstTex.SetPixels32(_leftPixels);
-                        dstTex.Apply(false, false);
-                        LeftPreviewTexture = dstTex;
-                    }
-                    IsVstReady = true;
-                    RecordVstFps();
-                    VstStatus = $"SpatialML VST 在线 ({VstWidth}x{VstHeight} · {_hardwareStereoBaseline * 1000f:F0}mm)";
-                    if (!_loggedHwVstCalib)
-                    {
-                        _loggedHwVstCalib = true;
-                        Debug.Log($"[HoloSight HW VST] K=({_fx:F1},{_fy:F1},{_cx:F1},{_cy:F1}) baseline={_hardwareStereoBaseline * 1000f:F1}mm hasOp={_hwHasValidLeftOp} hmd={captureHmdPose.position} hmdEuler={captureHmdPose.rotation.eulerAngles} leftCam={LatestLeftCamWorldPose.position}");
-                    }
+                    _nextLeftPreviewTime = Time.unscaledTime + 0.16f;
+                    _leftUseB = !_leftUseB;
+                    Texture2D dstTex = _leftUseB ? _leftTexB : _leftTexA;
+                    dstTex.SetPixels32(_leftPixels);
+                    dstTex.Apply(false, false);
+                    LeftPreviewTexture = dstTex;
                 }
-                else
+                RecordVstFps();
+                VstStatus = $"SpatialML VST 在线 ({VstWidth}x{VstHeight} · {_hardwareStereoBaseline * 1000f:F0}mm)";
+                if (!_loggedHwVstCalib)
                 {
-                    VstStatus = $"VST 回读字节={leftBytes?.Length ?? 0} (等待首帧)";
-                }
-
-                if (rightBytes != null && DecodeRgbTopDownToUnityBottomUp(rightBytes, _rightPixels, VstWidth, VstHeight))
-                {
-                    Matrix4x4 rightFromLeft = Matrix4x4.Translate(new Vector3(-_hardwareStereoBaseline, 0f, 0f));
-                    LatestRightView = new RgbView(VstWidth, VstHeight, _fx, _fy, _cx, _cy, rightFromLeft, _rightPixels);
-                    HasRightEye = true;
+                    _loggedHwVstCalib = true;
+                    Debug.Log($"[HoloSight HW VST] K=({_fx:F1},{_fy:F1},{_cx:F1},{_cy:F1}) baseline={_hardwareStereoBaseline * 1000f:F1}mm hasOp={_hwHasValidLeftOp} hmd={captureHmdPose.position} hmdEuler={captureHmdPose.rotation.eulerAngles} leftCam={LatestLeftCamWorldPose.position}");
                 }
             }
             catch (Exception ex)
             {
+                _vstSubmitted = false;
                 VstStatus = "VST 回读异常: " + ex.Message;
             }
             finally
@@ -680,14 +715,21 @@ namespace SpatialDemo.Runtime
             {
                 if (!_depthSubmitted)
                 {
+                    _depthSubmitTime = Time.realtimeSinceStartupAsDouble;
                     _depthPipeline.Execute(_depthMap);
                     _depthSubmitted = true;
                     return;
                 }
 
+                int generation = _generation;
+                double submitted = _depthSubmitTime;
                 float[] raw = await _gDepth.ReadbackBufferAsync<float>(5);
+                if (generation != _generation) return;
+                _depthSubmitTime = Time.realtimeSinceStartupAsDouble;
                 _depthPipeline.Execute(_depthMap);
-                if (raw == null || raw.Length == 0)
+                IsDepthReady = false;
+                if (!_intrinsicsReady || _depthSubmitTime - submitted > TrackingPolicy.MaxAge) return;
+                if (raw == null || raw.Length != DepthWidth * DepthHeight)
                 {
                     DepthStatus = "DepthOperator 回读为空 (检查权限/ROM)";
                     return;
@@ -748,6 +790,7 @@ namespace SpatialDemo.Runtime
                 }
 
                 _latestDepthFrame = new DepthFrame(DepthWidth, DepthHeight, _dfx, _dfy, _dcx, _dcy, Matrix4x4.identity, _depthMeters);
+                DepthSubmittedAt = submitted;
                 IsDepthReady = true;
                 UpdateDepthMetricsAndPreview();
                 DepthStatus = $"SpatialML Depth 在线 ({DepthWidth}x{DepthHeight}, {DetectedDepthUnit})";
@@ -759,6 +802,7 @@ namespace SpatialDemo.Runtime
             }
             catch (Exception ex)
             {
+                IsDepthReady = _depthSubmitted = false;
                 DepthStatus = "Depth 回读异常: " + ex.Message;
             }
             finally
@@ -897,11 +941,14 @@ namespace SpatialDemo.Runtime
         private void ShutdownAll()
         {
 #if !ENABLE_PICO_OPENXR_SDK && UNITY_ANDROID && !UNITY_EDITOR
+            InvalidateFrames();
+            _intrinsicsReady = _hwHasValidLeftOp = false;
+            _smrRetryCount = 0;
+            _retryCalibrationAt = _smrNextRetryTime = 0;
             try { _depthPipeline?.Destroy(); } catch { }
             try { _vstPipeline?.Destroy(); } catch { }
             try { _gDepth?.Destroy(); } catch { }
             try { _gLeftImg?.Destroy(); } catch { }
-            try { _gRightImg?.Destroy(); } catch { }
             try { _gCamMat?.Destroy(); } catch { }
             try { _gLeftWorldMat?.Destroy(); } catch { }
             try { _gRightWorldMat?.Destroy(); } catch { }

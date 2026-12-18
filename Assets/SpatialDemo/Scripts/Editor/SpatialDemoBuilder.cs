@@ -66,7 +66,7 @@ namespace SpatialDemo.Editor
             if (asmCount == 0) throw new InvalidOperationException("Android spatial player script compilation returned 0 assemblies!");
         }
 
-        [MenuItem("HoloSight Spatial/3. Build PICO Spatial APK -> E:/XRayBench_Deliverables/HoloSight_SpatialWeekendDemo.apk")]
+        [MenuItem("HoloSight Spatial/3. Run Automated Tests")]
         public static void RunV5AutomatedTests()
         {
             int pass = 0, fail = 0;
@@ -179,6 +179,7 @@ namespace SpatialDemo.Editor
             if (fail > 0) throw new InvalidOperationException($"V5 Automated Tests failed: {fail} failures!");
         }
 
+        [MenuItem("HoloSight Spatial/4. Build PICO Spatial APK")]
         public static void BuildSpatialAndroidApk()
         {
             EnsurePicoSpatialModeConfig();
@@ -245,7 +246,10 @@ namespace SpatialDemo.Editor
                 EditorSceneManager.SaveScene(opened);
             }
 
-            string outPath = @"E:\XRayBench_Deliverables\HoloSight_SpatialWeekendDemo.apk";
+            string outPath = Environment.GetEnvironmentVariable("HOLOSIGHT_APK_PATH");
+            if (string.IsNullOrWhiteSpace(outPath))
+                outPath = @"E:\XRayBench_Deliverables\HoloSight_SpatialWeekendDemo.apk";
+            outPath = Path.GetFullPath(outPath);
             Directory.CreateDirectory(Path.GetDirectoryName(outPath));
             var opts = new BuildPlayerOptions
             {
@@ -271,6 +275,7 @@ namespace SpatialDemo.Editor
             Debug.Log($"[SpatialDemoBuilder] Spatial APK Build SUCCEEDED: {outPath} ({rep.summary.totalSize / (1024f * 1024f):F1} MB)");
         }
 
+        [MenuItem("HoloSight Spatial/5. Rebuild Scene, Test, Build and Freeze GPU Export")]
         public static void RebuildTestBuildGpuAndFreeze()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)

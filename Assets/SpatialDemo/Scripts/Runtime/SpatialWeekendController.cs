@@ -180,7 +180,7 @@ namespace SpatialDemo.Runtime
         public bool showDepthDiagnostics = false; // Clean default: collapsed until tapped!
         public bool highRiskRibbonsOn = false;
         public bool isInspectorPinned = true;
-        public bool isWorkspaceLocked = true;    // Fixed world space + unified 3D Calibration Orb manual alignment (ZERO weird auto-orbit!)
+        public bool isWorkspaceLocked = true;    // UI placement only.
         [Range(0.08f, 1.0f)] public float fusionOpacity = 0.88f;
         public int depthLayerFilter = 0;         // 0=全层, 1=电池排线, 2=主板摇杆
         public int selectedPartHighlight = -1;   // -1=none, 0=SL/SR, 1=Battery, 2=PCB, 3=6HLa
@@ -252,7 +252,16 @@ namespace SpatialDemo.Runtime
         private float _hmdAnchorRetryTimer;
         private Vector3 _baseUiAnchorPos;
         private Quaternion _baseUiAnchorRot = Quaternion.identity;
-        private Vector3 _globalCalibOffset = Vector3.zero;
+        [Header("Physical CAD trim (object-local metres and degrees)")]
+        public Vector3 modelLocalOffset;
+        public Vector3 modelLocalEuler;
+        private readonly ObservationGate _gate = new ObservationGate();
+        private long _lastFrameId;
+        private double _lastFrameTime;
+        private bool _lastUseOnnx = true;
+        private string _lastExtrinsics;
+        private double _nextFrameDiag;
+        private Vector3 _uiCalibOffset = Vector3.zero;
         private bool _isDraggingCalibOrb;
         private Vector3 _calibDragStartHandPos;
         private Vector3 _calibDragStartOffset;
@@ -460,22 +469,22 @@ namespace SpatialDemo.Runtime
         {
             if (_isPicoEmulator || Application.isEditor)
             {
-                _globalCalibOffset = Vector3.zero;
+                _uiCalibOffset = Vector3.zero;
                 return;
             }
             if (PlayerPrefs.GetInt(PrefCalibHas, 0) == 1)
             {
-                _globalCalibOffset = new Vector3(
+                _uiCalibOffset = new Vector3(
                     PlayerPrefs.GetFloat(PrefCalibX, 0f),
                     PlayerPrefs.GetFloat(PrefCalibY, 0.75f),
                     PlayerPrefs.GetFloat(PrefCalibZ, 0f));
-                Debug.Log($"[HoloSight CALIB LOADED] offset={_globalCalibOffset}");
+                Debug.Log($"[HoloSight CALIB LOADED] offset={_uiCalibOffset}");
             }
             else
             {
                 // Initial real-headset height compensation (PICO Stage floor origin vs HMD y≈0.35~0.43m) — user can fine-tune freely with the 3D Calibration Orb!
-                _globalCalibOffset = new Vector3(-0.18f, 0.80f, 0.00f);
-                Debug.Log($"[HoloSight CALIB DEFAULT] offset={_globalCalibOffset}");
+                _uiCalibOffset = new Vector3(-0.18f, 0.80f, 0.00f);
+                Debug.Log($"[HoloSight CALIB DEFAULT] offset={_uiCalibOffset}");
             }
         }
 
@@ -483,29 +492,32 @@ namespace SpatialDemo.Runtime
         {
             if (Application.isEditor || _isPicoEmulator) return;
             PlayerPrefs.SetInt(PrefCalibHas, 1);
-            PlayerPrefs.SetFloat(PrefCalibX, _globalCalibOffset.x);
-            PlayerPrefs.SetFloat(PrefCalibY, _globalCalibOffset.y);
-            PlayerPrefs.SetFloat(PrefCalibZ, _globalCalibOffset.z);
+            PlayerPrefs.SetFloat(PrefCalibX, _uiCalibOffset.x);
+            PlayerPrefs.SetFloat(PrefCalibY, _uiCalibOffset.y);
+            PlayerPrefs.SetFloat(PrefCalibZ, _uiCalibOffset.z);
             PlayerPrefs.Save();
             Pose hmd = GetEyeLevelStagePose();
             Vector3 uiP = uiStageRoot != null ? uiStageRoot.position : Vector3.zero;
-            Debug.Log($"[HoloSight CALIB SAVED] offset={_globalCalibOffset} hmdPos={hmd.position} hmdEuler={hmd.rotation.eulerAngles} uiPos={uiP}");
+            Debug.Log($"[HoloSight CALIB SAVED] offset={_uiCalibOffset} hmdPos={hmd.position} hmdEuler={hmd.rotation.eulerAngles} uiPos={uiP}");
         }
 
         private Vector3 GetCalibratedWorldPos()
         {
-            return _isRealPhysicalLock ? (_lockedWorldPos + _globalCalibOffset) : _lockedWorldPos;
+            return _isRealPhysicalLock ? _lockedWorldPos + _lockedWorldRot * modelLocalOffset : _lockedWorldPos;
         }
+
+        private Quaternion DisplayRotation => _isRealPhysicalLock
+            ? _lockedWorldRot * Quaternion.Euler(modelLocalEuler) : _lockedWorldRot;
 
         private void ApplyGlobalCalibrationToUiStage()
         {
             if (Application.isEditor || uiStageRoot == null || !_hmdUiAnchored) return;
-            uiStageRoot.SetPositionAndRotation(_baseUiAnchorPos + _globalCalibOffset, _baseUiAnchorRot);
+            uiStageRoot.SetPositionAndRotation(_baseUiAnchorPos + _uiCalibOffset, _baseUiAnchorRot);
         }
 
         /// <summary>
         /// Anchors the entire VisionOS Spatial UI stage cleanly at user eye/chest level in PICO Stage Space,
-        /// then applies the unified `_globalCalibOffset` controlled by the 3D Calibration Orb!
+        /// then applies the unified `_uiCalibOffset` controlled by the 3D Calibration Orb!
         /// </summary>
         public void TryAnchorUiStageToHmd(bool force = false)
         {
@@ -518,7 +530,7 @@ namespace SpatialDemo.Runtime
             Vector3 anchorPos = hmd.position + yawRot * new Vector3(0f, -0.100f, 1.14f);
             _baseUiAnchorPos = anchorPos;
             _baseUiAnchorRot = yawRot;
-            uiStageRoot.SetPositionAndRotation(_baseUiAnchorPos + _globalCalibOffset, _baseUiAnchorRot);
+            uiStageRoot.SetPositionAndRotation(_baseUiAnchorPos + _uiCalibOffset, _baseUiAnchorRot);
             uiStageRoot.localScale = Vector3.one * 2.42f;
 
             // Authentic curved Apple VisionOS spatial ergonomics (in Unity left-handed coords:
@@ -559,7 +571,7 @@ namespace SpatialDemo.Runtime
             {
                 _nextHmdDiagLogTime = Time.unscaledTime + 3.0f;
                 Vector3 uiP = uiStageRoot != null ? uiStageRoot.position : Vector3.zero;
-                Debug.Log($"[HoloSight HMD] anchored={_hmdUiAnchored} calib={_globalCalibOffset} hmdPos={hmd.position} hmdEuler={hmd.rotation.eulerAngles} uiPos={uiP} physLock={_isRealPhysicalLock}");
+                Debug.Log($"[HoloSight HMD] anchored={_hmdUiAnchored} calib={_uiCalibOffset} hmdPos={hmd.position} hmdEuler={hmd.rotation.eulerAngles} uiPos={uiP} physLock={_isRealPhysicalLock}");
             }
 
             if (calibrationOrbRoot != null)
@@ -1031,7 +1043,7 @@ namespace SpatialDemo.Runtime
             float effectiveRigScale = GetEffectiveRigScale();
             StepHeadGazeAndRenderOverlay(dt);
             if (specimenManager != null)
-                specimenManager.Tick(dt, GetCalibratedWorldPos(), _lockedWorldRot, hmdPose,
+                specimenManager.Tick(dt, GetCalibratedWorldPos(), DisplayRotation, hmdPose,
                     effectiveRigScale,
                     Application.isEditor ? 1.0f : 2.42f);
             UpdateHudTelemetry();
@@ -1076,7 +1088,7 @@ namespace SpatialDemo.Runtime
                         int idx = Mathf.Clamp(cmd.intArg, 0, 3);
                         Vector3 fromPos = (focusPartBtnBgs != null && idx < focusPartBtnBgs.Length && focusPartBtnBgs[idx] != null)
                             ? focusPartBtnBgs[idx].transform.position
-                            : (_lockedWorldPos + Vector3.right * (0.14f * envMul));
+                            : (GetCalibratedWorldPos() + Vector3.right * (0.14f * envMul));
                         Pose camP = GetEyeLevelStagePose();
                         Vector3 flatFwd = camP.rotation * Vector3.forward;
                         flatFwd.y = 0f;
@@ -1085,7 +1097,7 @@ namespace SpatialDemo.Runtime
                         Vector3 flatRight = Vector3.Cross(Vector3.up, flatFwd).normalized;
                         // Ergonomic chest-high elbow-bent reach zone (0.54m forward, 9cm below eye level — zero gorilla arm!)
                         Vector3 targetPos = Application.isEditor
-                            ? (_lockedWorldPos + new Vector3(0.088f, 0.022f, -0.055f))
+                            ? (GetCalibratedWorldPos() + new Vector3(0.088f, 0.022f, -0.055f))
                             : (camP.position + flatFwd * 0.54f + flatRight * 0.07f + Vector3.down * 0.09f);
                         specimenManager.SummonPartToUser(idx, fromPos, targetPos, Quaternion.LookRotation(flatFwd, Vector3.up), envMul);
                         selectedPartHighlight = idx;
@@ -1301,7 +1313,7 @@ namespace SpatialDemo.Runtime
                             specimenManager.UpdatePullOrAirDrag(
                                 inputState.currentPosition,
                                 inputState.deviceRotation * Quaternion.Euler(10f, -18f, 0f),
-                                _lockedWorldPos,
+                                GetCalibratedWorldPos(),
                                 envMul);
                         }
                     }
@@ -1310,7 +1322,7 @@ namespace SpatialDemo.Runtime
                         if (_isPullingPartFromUi)
                         {
                             _suppressPartClickUntil = Time.unscaledTime + 0.45f;
-                            specimenManager.EndPullOrAirDrag(_lockedWorldPos, envMul);
+                            specimenManager.EndPullOrAirDrag(GetCalibratedWorldPos(), envMul);
                             PlaySfx(uiTapClip);
                         }
                         else
@@ -1325,7 +1337,7 @@ namespace SpatialDemo.Runtime
                     continue;
                 }
 
-                // 0. HIGHEST PRIORITY: Unified 3D Spatial Calibration Orb — drag to shift ALL UI + Scanned Joy-Con together by exact Δ(X,Y,Z)!
+                // 0. HIGHEST PRIORITY: Unified 3D Spatial Calibration Orb — moves the UI only.
                 bool hitCalibOrb = (calibrationOrbCollider != null && hitObj != null &&
                                     (hitObj == calibrationOrbCollider.gameObject || hitObj.transform.IsChildOf(calibrationOrbCollider.transform)));
                 if (hitCalibOrb && inputState.phase == TouchPhase.Began)
@@ -1334,9 +1346,9 @@ namespace SpatialDemo.Runtime
                     _isDraggingOpacitySlider = false;
                     _activeDragPanel = null;
                     _calibDragStartHandPos = inputState.currentPosition;
-                    _calibDragStartOffset = _globalCalibOffset;
+                    _calibDragStartOffset = _uiCalibOffset;
                     PlaySfx(uiTapClip);
-                    commandBus?.ShowBanner("拖动校准球 · 统一微调全空间 UI 与扫描模型", new Color(1.00f, 0.82f, 0.26f, 1f), 2.5f);
+                    commandBus?.ShowBanner("拖动校准球 · 调整工作台位置，实物贴合保持不变", new Color(1.00f, 0.82f, 0.26f, 1f), 2.5f);
                     continue;
                 }
                 if (_isDraggingCalibOrb)
@@ -1344,10 +1356,10 @@ namespace SpatialDemo.Runtime
                     if (inputState.phase == TouchPhase.Moved || inputState.phase == TouchPhase.Stationary)
                     {
                         Vector3 handDelta = inputState.currentPosition - _calibDragStartHandPos;
-                        _globalCalibOffset = _calibDragStartOffset + handDelta * 1.60f;
+                        _uiCalibOffset = _calibDragStartOffset + handDelta * 1.60f;
                         ApplyGlobalCalibrationToUiStage();
                         commandBus?.ShowBanner(
-                            $"校准偏移 X:{_globalCalibOffset.x:+0.00;-0.00} Y:{_globalCalibOffset.y:+0.00;-0.00} Z:{_globalCalibOffset.z:+0.00}m",
+                            $"校准偏移 X:{_uiCalibOffset.x:+0.00;-0.00} Y:{_uiCalibOffset.y:+0.00;-0.00} Z:{_uiCalibOffset.z:+0.00}m",
                             new Color(1.00f, 0.82f, 0.26f, 1f), 1.5f);
                     }
                     else if (inputState.phase == TouchPhase.Ended || inputState.phase == TouchPhase.Canceled)
@@ -1356,7 +1368,7 @@ namespace SpatialDemo.Runtime
                         SaveGlobalCalibrationOffset();
                         PlaySfx(completeChimeClip != null ? completeChimeClip : uiTapClip);
                         commandBus?.ShowBanner(
-                            $"已保存空间校准 ({_globalCalibOffset.x:+0.00;-0.00}, {_globalCalibOffset.y:+0.00;-0.00}, {_globalCalibOffset.z:+0.00}m)",
+                            $"已保存空间校准 ({_uiCalibOffset.x:+0.00;-0.00}, {_uiCalibOffset.y:+0.00;-0.00}, {_uiCalibOffset.z:+0.00}m)",
                             new Color(0.24f, 0.94f, 0.72f, 1f), 3.0f);
                     }
                     continue;
@@ -1392,11 +1404,11 @@ namespace SpatialDemo.Runtime
                         {
                             Vector3 tgtPos = inputState.currentPosition + inputState.deviceRotation * _specimenDragPosOffset;
                             Quaternion tgtRot = inputState.deviceRotation * _specimenDragRotOffset;
-                            specimenManager.UpdatePullOrAirDrag(tgtPos, tgtRot, _lockedWorldPos, envMul);
+                            specimenManager.UpdatePullOrAirDrag(tgtPos, tgtRot, GetCalibratedWorldPos(), envMul);
                         }
                         else if (inputState.phase == TouchPhase.Ended || inputState.phase == TouchPhase.Canceled)
                         {
-                            specimenManager.EndPullOrAirDrag(_lockedWorldPos, envMul);
+                            specimenManager.EndPullOrAirDrag(GetCalibratedWorldPos(), envMul);
                             _isDraggingSpecimenInAir = false;
                             PlaySfx(uiTapClip);
                         }
@@ -1526,14 +1538,65 @@ namespace SpatialDemo.Runtime
 #endif
         }
 
+        private void ResetDeviceTrack()
+        {
+            _isRealPhysicalLock = _hasLock = _hasRawPrev = _hasOneEuro = _oeHasPendingSpike = false;
+            _consecutiveMisses = 0;
+            _rawWorldVel = Vector3.zero;
+            _rawWorldDeltaRot = Quaternion.identity;
+            _gate.Reset();
+            _lastFrameTime = double.NaN;
+            _lastDepthAccepted = false;
+            _refiner?.ResetTracking();
+        }
+
+#if UNITY_EDITOR
+        private double _testClock;
+        private bool DevicePipeline => !Application.isEditor || _testClock > 0;
+
+        public bool ReplayDeviceStep(double time, out Pose output)
+        {
+            if (_testClock == 0)
+            {
+                InitVisionSolvers();
+                scanLockClip = null;
+            }
+            _testClock = time;
+            StepTrackingPipeline(true);
+            output = new Pose(GetCalibratedWorldPos(), DisplayRotation);
+            return _isRealPhysicalLock;
+        }
+#else
+        private bool DevicePipeline => true;
+#endif
+
         private void StepTrackingPipeline(bool forceNow = false, float fixedDt = 0.033f)
         {
+            bool device = DevicePipeline;
+            double now = Time.realtimeSinceStartupAsDouble;
+#if UNITY_EDITOR
+            if (_testClock > 0) now = _testClock;
+#endif
+            if (device && (_lastSolvedMode != trackingMode || _lastUseOnnx != useOnnxFrontend ||
+                           _lastExtrinsics != sensorBridge?.ExtrinsicModeTag))
+            {
+                ResetDeviceTrack();
+                _lastUseOnnx = useOnnxFrontend;
+                _lastExtrinsics = sensorBridge?.ExtrinsicModeTag;
+                _lastSolvedMode = trackingMode;
+            }
             if (trackingMode == SpatialTrackingMode.XrHandsFallback)
             {
                 StepXrHandsFallback();
                 return;
             }
 
+            // Timeouts must run even if no image or no seed arrives.
+            if (device && _isRealPhysicalLock && _gate.Expired(now))
+            {
+                Debug.Log($"[HoloSight LOST] ageMs={(now - _gate.LastAccepted) * 1000:F0} misses={_consecutiveMisses}");
+                ResetDeviceTrack();
+            }
             if (!forceNow)
             {
                 if (Time.unscaledTime < _rebuildCooldownUntil) return;
@@ -1543,7 +1606,7 @@ namespace SpatialDemo.Runtime
             }
 
             float solveDt = fixedDt;
-            if (!forceNow)
+            if (!device && !forceNow)
             {
                 float nowS = Time.unscaledTime;
                 if (_lastSolveTimestamp > 0f)
@@ -1553,15 +1616,23 @@ namespace SpatialDemo.Runtime
 
             if (sensorBridge == null || !sensorBridge.IsVstReady) return;
 
+            if (device)
+            {
+                if (!TrackingPolicy.Consume(sensorBridge.FrameId, sensorBridge.FrameSubmittedAt, now, ref _lastFrameId)) return;
+                if (!double.IsNaN(_lastFrameTime))
+                    solveDt = Mathf.Clamp((float)(sensorBridge.FrameSubmittedAt - _lastFrameTime), .01f, .12f);
+                _lastFrameTime = sensorBridge.FrameSubmittedAt;
+            }
+            bool accepted = false;
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             RgbView leftView  = sensorBridge.LatestLeftView;
             RgbView rightView = sensorBridge.HasRightEye ? sensorBridge.LatestRightView : default;
-            bool wantDepth = (trackingMode == SpatialTrackingMode.SpatialMlRgbDepth) && sensorBridge.IsDepthReady;
+            bool wantDepth = (trackingMode == SpatialTrackingMode.SpatialMlRgbDepth) && sensorBridge.FreshDepth;
             DepthFrame depthFrame = wantDepth ? sensorBridge.Capture() : default;
 
             Pose camWorldPose = GetActiveCameraWorldPose();
 
-            // When hot-switching back to RGB+Depth, DO NOT hard-teleport the display filter (_hasOneEuro stays true for silky convergence!)
+            // Preserve the editor-only benchmark mode switch.
             if (_lastSolvedMode != trackingMode && trackingMode == SpatialTrackingMode.SpatialMlRgbDepth)
             {
                 _consecutiveMisses = 0;
@@ -1795,12 +1866,16 @@ namespace SpatialDemo.Runtime
                 }
                 _zcDiagCount++;
 
-                if (poseValid)
+                Vector3 worldPos = camWorldPose.position + camWorldPose.rotation * chosenCamPos;
+                Quaternion worldRot = camWorldPose.rotation * chosenCamRot;
+                bool relocalized = false;
+                if (poseValid && (!device || _gate.Accept(now, new Pose(worldPos, worldRot),
+                    new Pose(_rawPrevWorldPos, _rawPrevWorldRot), _rawWorldVel, solveDt, _isRealPhysicalLock, out relocalized)))
                 {
+                    accepted = true;
+                    if (relocalized) _hasRawPrev = _hasOneEuro = false;
                     _consecutiveMisses = 0;
                     _lastCamDistMeters = chosenCamPos.magnitude;
-                    Vector3 worldPos = camWorldPose.position + camWorldPose.rotation * chosenCamPos;
-                    Quaternion worldRot = camWorldPose.rotation * chosenCamRot;
 
                     if (_hasRawPrev)
                     {
@@ -1823,30 +1898,35 @@ namespace SpatialDemo.Runtime
                     _isRealPhysicalLock = true;
                     _hasLock = true;
                     _activeSourceTag = _lastUsedLandmarks
-                        ? (wantDepth ? "ONNX+双目特征+深度" : "ONNX+双目特征")
+                        ? (rightView.IsValid ? "双目特征" : "单目特征") + (_lastDepthAccepted ? "+深度" : "")
                         : (_lastDepthAccepted ? (useOnnxFrontend ? "ONNX+深度Z" : "几何 RGB-D") : "ONNX 6DoF");
-                }
-                else
-                {
-                    _consecutiveMisses++;
-                    if (_consecutiveMisses >= 4)
-                    {
-                        _hasRawPrev = false;
-                        _rawWorldVel = Vector3.zero;
-                        _rawWorldDeltaRot = Quaternion.identity;
-                    }
-                    if (_consecutiveMisses >= 22)
-                    {
-                        _isRealPhysicalLock = false;
-                        _hasOneEuro = false;
-                        _oeHasPendingSpike = false;
-                        if (!hologramPreviewEnabled && !Application.isEditor)
-                            _hasLock = false;
-                    }
                 }
             }
 
+            if (!accepted)
+            {
+                _consecutiveMisses++;
+                if (_consecutiveMisses >= 4)
+                {
+                    _hasRawPrev = false;
+                    _rawWorldVel = Vector3.zero;
+                    _rawWorldDeltaRot = Quaternion.identity;
+                }
+                if (!device && _consecutiveMisses >= 22)
+                    _isRealPhysicalLock = _hasOneEuro = _oeHasPendingSpike = false;
+            }
+
             _lastSolveMs = (float)((System.Diagnostics.Stopwatch.GetTimestamp() - t0) * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
+            if (device && now >= _nextFrameDiag)
+            {
+                _nextFrameDiag = now + 2;
+                double depthAge = sensorBridge.DepthSubmittedAt > 0 ? (now - sensorBridge.DepthSubmittedAt) * 1000 : -1;
+                float inferMs = useOnnxFrontend && onnxEstimator != null ? onnxEstimator.LastInferenceMs : 0f;
+                Debug.Log($"[HoloSight FRAME] id={_lastFrameId} rgbAgeMs={(now-_lastFrameTime)*1000:F1} " +
+                    $"depthAgeMs={depthAge:F1} depth={wantDepth} E={_lastExtrinsics} accepted={accepted} " +
+                    $"miss={_consecutiveMisses} solveMs={_lastSolveMs:F1} inferMs={inferMs:F1} " +
+                    $"world={_lockedWorldPos:F4} display={GetCalibratedWorldPos():F4}");
+            }
         }
 
         /// <summary>
@@ -1889,36 +1969,12 @@ namespace SpatialDemo.Runtime
             }
 
             // REAL PICO HARDWARE MODE: Responsive, decoupled position & rotation adaptive filter (ZERO 6mm/4.5deg deadlock!)
-            if (!Application.isEditor)
+            if (DevicePipeline)
             {
                 float jumpPos = Vector3.Distance(rawPos, _oeFilteredPos);
                 float jumpRot = Quaternion.Angle(rawRot, _oeFilteredRot);
 
-                // Reject ONLY extreme 1-frame teleport spikes (> 25cm OR > 95deg), confirm in 2 frames by moving directly!
-                if (jumpPos > 0.25f || jumpRot > 95f)
-                {
-                    if (_oeHasPendingSpike && Vector3.Distance(rawPos, _oePendingPos) < 0.12f && Quaternion.Angle(rawRot, _oePendingRot) < 55f)
-                    {
-                        _oeHasPendingSpike = false;
-                        _oeFilteredPos = Vector3.Lerp(_oeFilteredPos, rawPos, 0.65f);
-                        _oeFilteredRot = Quaternion.Slerp(_oeFilteredRot, rawRot, 0.65f);
-                        _oeSpringVelPos = Vector3.zero;
-                        _oePrevRawPos = rawPos;
-                        _oePrevRawRot = rawRot;
-                        outPos = _oeFilteredPos;
-                        outRot = _oeFilteredRot;
-                        return;
-                    }
-                    _oeHasPendingSpike = true;
-                    _oePendingPos = rawPos;
-                    _oePendingRot = rawRot;
-                    outPos = _oeFilteredPos;
-                    outRot = _oeFilteredRot;
-                    return;
-                }
-                _oeHasPendingSpike = false;
-
-                // Independent adaptive responsiveness for Position (silky-smooth, zero lag or 6mm deadlock!)
+                // Outliers have already been checked before advancing the device prior.
                 float speedMps = jumpPos / dt;
                 float posSmooth = Mathf.Lerp(0.055f, 0.016f, Mathf.Clamp01((speedMps - 0.02f) / 0.14f));
                 if (jumpPos < 0.0018f) posSmooth = 0.095f; // dead-still micro-jitter floor
@@ -2050,7 +2106,7 @@ namespace SpatialDemo.Runtime
 
         private Pose GetActiveCameraWorldPose()
         {
-            if (!Application.isEditor && sensorBridge != null && sensorBridge.HasCameraWorldPose)
+            if (DevicePipeline && sensorBridge != null && sensorBridge.HasCameraWorldPose)
                 return sensorBridge.LatestLeftCamWorldPose;
 #if PICO_MS_SDK && UNITY_ANDROID && !UNITY_EDITOR
             Pose hmd = Pose.identity;
@@ -2176,7 +2232,7 @@ namespace SpatialDemo.Runtime
                 if (showOverlay)
                 {
                     superimposedInternalsRoot.position = dispWorldPos;
-                    superimposedInternalsRoot.rotation = _lockedWorldRot;
+                    superimposedInternalsRoot.rotation = DisplayRotation;
                 }
             }
 
@@ -2191,7 +2247,7 @@ namespace SpatialDemo.Runtime
                 {
                     float e = SmoothStep01(_explodeBlend);
                     sideBySideExplodedRoot.position = dispWorldPos + new Vector3(Mathf.Lerp(0.020f, 0.074f, e) * rigScale, 0.004f * rigScale, 0.006f * rigScale);
-                    sideBySideExplodedRoot.rotation = _lockedWorldRot * Quaternion.Euler(0f, Mathf.Lerp(0f, -24f, e), 0f);
+                    sideBySideExplodedRoot.rotation = DisplayRotation * Quaternion.Euler(0f, Mathf.Lerp(0f, -24f, e), 0f);
                     if (explodedPartGroups != null && explodedTargetZ != null)
                     {
                         for (int g = 0; g < explodedPartGroups.Length && g < explodedTargetZ.Length; g++)
@@ -2215,7 +2271,7 @@ namespace SpatialDemo.Runtime
                 if (showCage)
                 {
                     trackingBracketCage.position = dispWorldPos;
-                    trackingBracketCage.rotation = _lockedWorldRot;
+                    trackingBracketCage.rotation = DisplayRotation;
                 }
             }
 
@@ -2250,8 +2306,8 @@ namespace SpatialDemo.Runtime
                 if (_isScanningVisual)
                 {
                     float ySweep = Mathf.Lerp(-0.052f, 0.052f, Mathf.PingPong(_scanPhase01 * 2f, 1f)) * rigScale;
-                    scanSweepBeamBar.position = dispWorldPos + _lockedWorldRot * new Vector3(0f, ySweep, -0.012f * rigScale);
-                    scanSweepBeamBar.rotation = _lockedWorldRot;
+                    scanSweepBeamBar.position = dispWorldPos + DisplayRotation * new Vector3(0f, ySweep, -0.012f * rigScale);
+                    scanSweepBeamBar.rotation = DisplayRotation;
                     if (scanParticles != null)
                     {
                         if (!scanParticles.isPlaying) scanParticles.Play();
@@ -2269,11 +2325,11 @@ namespace SpatialDemo.Runtime
             if (!_useOverrideReticle && _hasLock)
             {
                 Pose camPose = GetActiveCameraWorldPose();
-                Ray gazeRay = new Ray(camPose.position + _globalCalibOffset, camPose.rotation * Vector3.forward);
-                Plane propPlane = new Plane(_lockedWorldRot * Vector3.forward, dispWorldPos);
+                Ray gazeRay = new Ray(camPose.position + _uiCalibOffset, camPose.rotation * Vector3.forward);
+                Plane propPlane = new Plane(DisplayRotation * Vector3.forward, dispWorldPos);
                 if (propPlane.Raycast(gazeRay, out float d) && d > 0.08f && d < 2.2f)
                 {
-                    Vector3 hitLocal = Quaternion.Inverse(_lockedWorldRot) * (gazeRay.GetPoint(d) - dispWorldPos);
+                    Vector3 hitLocal = Quaternion.Inverse(DisplayRotation) * (gazeRay.GetPoint(d) - dispWorldPos);
                     hitLocal.x = Mathf.Clamp(hitLocal.x, -0.019f, 0.019f);
                     hitLocal.y = Mathf.Clamp(hitLocal.y, -0.045f, 0.045f);
                     hitLocal.z = -0.012f;
@@ -2292,8 +2348,8 @@ namespace SpatialDemo.Runtime
                 SetSpatialNodeVisible(headFocusReticleRing, showRet, Vector3.one * rigScale);
                 if (showRet)
                 {
-                    headFocusReticleRing.position = dispWorldPos + _lockedWorldRot * (reticleLocal * rigScale);
-                    headFocusReticleRing.rotation = _lockedWorldRot * Quaternion.Euler(0f, 0f, Time.unscaledTime * 22f);
+                    headFocusReticleRing.position = dispWorldPos + DisplayRotation * (reticleLocal * rigScale);
+                    headFocusReticleRing.rotation = DisplayRotation * Quaternion.Euler(0f, 0f, Time.unscaledTime * 22f);
                 }
             }
 
@@ -2373,7 +2429,7 @@ namespace SpatialDemo.Runtime
                     else if (showDepthDiagnostics)
                     {
                         Vector3 calP = GetCalibratedWorldPos();
-                        pAnchor = calP + _lockedWorldRot * (new Vector3(0.002f, 0.022f, -0.010f) * cs);
+                        pAnchor = calP + DisplayRotation * (new Vector3(0.002f, 0.022f, -0.010f) * cs);
                         cardWorldPos = calP + new Vector3(0.000f, 0.064f, -0.014f) * cs;
                         pCardEdge = cardWorldPos + new Vector3(0.000f, -0.0105f, 0f) * cMul;
                         pElbow = cardWorldPos + new Vector3(0.000f, -0.020f, 0.002f) * cMul;
@@ -2386,7 +2442,7 @@ namespace SpatialDemo.Runtime
                             : (selectedPartHighlight == 1 ? new Vector3(-0.004f, -0.020f, -0.010f)
                                 : (selectedPartHighlight == 3 ? new Vector3(0.002f, -0.002f, -0.010f)
                                     : new Vector3(-0.008f, 0.018f, -0.010f)));
-                        pAnchor = calP + _lockedWorldRot * (localAnchor * cs);
+                        pAnchor = calP + DisplayRotation * (localAnchor * cs);
                         cardWorldPos = calP + new Vector3(-0.098f, 0.022f, -0.014f) * cs;
                         pCardEdge = cardWorldPos + new Vector3(0.042f, 0f, 0f) * cMul;
                         pElbow = cardWorldPos + new Vector3(0.060f, 0f, 0.001f) * cMul;
@@ -2672,6 +2728,8 @@ namespace SpatialDemo.Runtime
 
         public void OnClickDestroyAndRebuild()
         {
+            _gate.Reset();
+            _lastFrameId = sensorBridge != null ? sensorBridge.FrameId : 0;
             _isRealPhysicalLock = false;
             _hasLock = false;
             _hasOneEuro = false;
@@ -2782,15 +2840,11 @@ namespace SpatialDemo.Runtime
         public void OnClickToggleWorkspaceLock()
         {
             // Reset global calibration offset cleanly to (0, 0, 0) & re-anchor base stage (user can immediately re-drag the 3D Calibration Orb!)
-            _globalCalibOffset = Vector3.zero;
-            PlayerPrefs.DeleteKey(PrefCalibHas);
-            PlayerPrefs.DeleteKey(PrefCalibX);
-            PlayerPrefs.DeleteKey(PrefCalibY);
-            PlayerPrefs.DeleteKey(PrefCalibZ);
-            PlayerPrefs.Save();
+            _uiCalibOffset = Vector3.zero;
+            SaveGlobalCalibrationOffset();
             TryAnchorUiStageToHmd(force: true);
-            Debug.Log($"[HoloSight CALIB RESET] offset={_globalCalibOffset} uiPos={(uiStageRoot != null ? uiStageRoot.position : Vector3.zero)}");
-            commandBus?.ShowBanner("校准已归零 · 捏住下方发光球可自由拖移全空间", new Color(0.28f, 0.92f, 1.00f, 1f), 2.8f);
+            Debug.Log($"[HoloSight CALIB RESET] offset={_uiCalibOffset} uiPos={(uiStageRoot != null ? uiStageRoot.position : Vector3.zero)}");
+            commandBus?.ShowBanner("校准已归零 · 捏住下方发光球可自由拖移工作台", new Color(0.28f, 0.92f, 1.00f, 1f), 2.8f);
             PlaySfx(uiTapClip);
             RefreshAllUI();
         }
@@ -2866,7 +2920,7 @@ namespace SpatialDemo.Runtime
             // Top Dynamic Island Calibration Reset Pill state!
             if (topLockFollowBtnBg != null && topLockFollowBtnLabel != null)
             {
-                bool hasCalib = _globalCalibOffset.sqrMagnitude > 0.0004f;
+                bool hasCalib = _uiCalibOffset.sqrMagnitude > 0.0004f;
                 topLockFollowBtnBg.color = hasCalib
                     ? new Color(0.74f, 0.48f, 0.10f, 0.88f)
                     : new Color(0.10f, 0.48f, 0.72f, 0.56f);
