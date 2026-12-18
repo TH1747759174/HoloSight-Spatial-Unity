@@ -95,6 +95,20 @@ namespace SpatialDemo.Runtime
         private float _dfx = 60f, _dfy = 64f, _dcx = 79.5f, _dcy = 63.5f;
 
         private bool _started;
+        private bool _captureActive;
+
+        public void SetCaptureActive(bool active)
+        {
+            if(_captureActive==active)return;
+            _captureActive=active;
+            if(!_started)return;
+            if(!active)
+            {
+                IsVstReady=IsDepthReady=HasRightEye=HasCameraWorldPose=false;
+                if(IsHardwareMode)ShutdownAll();
+            }
+            else if(IsHardwareMode)TryRequestPermissionsAndInitSpatialMl();
+        }
         private bool _permRequested;
         private bool _vstBusy;
         private bool _depthBusy;
@@ -139,6 +153,8 @@ namespace SpatialDemo.Runtime
         private void Start()
         {
             IsHardwareMode = !Application.isEditor;
+            var flow=GetComponent<SpatialWeekendController>();
+            _captureActive=flow==null || !flow.PickingDevice && !flow.Previewing;
 #if !ENABLE_PICO_OPENXR_SDK && UNITY_ANDROID && !UNITY_EDITOR
             string dm = (SystemInfo.deviceModel ?? "").ToLowerInvariant();
             _isEmulatorHost = dm.Contains("swan_x86_64") || dm.Contains("emulator");
@@ -162,7 +178,7 @@ namespace SpatialDemo.Runtime
             if (IsHardwareMode)
             {
                 BackendTag = "SpatialML (SpatialAdapter)";
-                TryRequestPermissionsAndInitSpatialMl();
+                if (_captureActive) TryRequestPermissionsAndInitSpatialMl();
             }
             else
             {
@@ -260,6 +276,7 @@ namespace SpatialDemo.Runtime
 
         private void TryRequestPermissionsAndInitSpatialMl()
         {
+            if(!_captureActive)return;
 #if !ENABLE_PICO_OPENXR_SDK && UNITY_ANDROID && !UNITY_EDITOR
             const string permSpatial = "com.picovr.permission.SPATIAL_DATA";
             const string permHand    = "com.picovr.permission.HAND_TRACKING";
@@ -313,6 +330,7 @@ namespace SpatialDemo.Runtime
 
         private void TryInitSpatialMlProvider()
         {
+            if(!_captureActive)return;
 #if !ENABLE_PICO_OPENXR_SDK && UNITY_ANDROID && !UNITY_EDITOR
             if (_smrProvider != null) return;
             if (_isEmulatorHost)
@@ -415,7 +433,7 @@ namespace SpatialDemo.Runtime
 
         private void Update()
         {
-            if (!_started) return;
+            if (!_started || !_captureActive) return;
             if (Time.unscaledTime < _nextTick) return;
             _nextTick = Time.unscaledTime + (1f / Mathf.Max(5f, captureHz));
 

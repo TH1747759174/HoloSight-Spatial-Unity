@@ -59,7 +59,8 @@ namespace SpatialDemo.Editor
                 ctrl.headFocusReticleRing,
                 ctrl.trackingBracketCage,
                 ctrl.hologramPedestalRoot,
-                ctrl.calibrationOrbRoot,
+                ctrl.calibrationOrbRoot, ctrl.topIslandRoot, ctrl.bottomDockRoot,
+                    ctrl.bench?.library, ctrl.bench?.guide, ctrl.bench?.points, ctrl.bench?.shell,
                 ctrl.specimenManager != null ? ctrl.specimenManager.specimensContainerRoot : null,
                 ctrl.gestureController != null ? ctrl.gestureController.gestureChargeRing : null
             };

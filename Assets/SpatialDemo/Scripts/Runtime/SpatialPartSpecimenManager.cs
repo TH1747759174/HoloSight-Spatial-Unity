@@ -344,6 +344,9 @@ namespace SpatialDemo.Runtime
                 Vector3 plaquePos = renderPos + Vector3.up * (realHalfH + 0.017f * uiMul);
                 float maxPlaqueY = camPose.position.y + (uiMul > 1.5f ? 0.194f : 0.210f);
                 if (plaquePos.y > maxPlaqueY) plaquePos.y = maxPlaqueY;
+                Vector3 local=Quaternion.Inverse(camPose.rotation)*(plaquePos-camPose.position);
+                if(local.z>0 && local.y>local.z*.33f)
+                    plaquePos-=camPose.rotation*Vector3.up*(local.y-local.z*.33f);
                 plaqueRoot.SetPositionAndRotation(plaquePos, billboardRot);
                 SetSpatialVisible(plaqueRoot, true, Vector3.one * (uiMul * spring));
                 UpdateScaleLabel(rigScaleMul);

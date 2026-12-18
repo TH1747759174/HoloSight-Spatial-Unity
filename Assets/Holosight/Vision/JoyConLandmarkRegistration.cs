@@ -186,7 +186,16 @@ namespace Holosight.Vision
             }
         }
 
-        bool FindDark(in RgbView image,Vector2 center,float radius,float window,float cos,out Vector2 observed)
+        internal bool TryRearFastener(in RgbView image, Vector3 estimate, float facing, out Vector2 pixel)
+        {
+            pixel=default;
+            if (!image.IsValid || !(estimate.z>.14f && estimate.z<.7f)) return false;
+            float density=image.Fx/estimate.z;
+            return FindDark(image, Project(estimate,image),density*.00135f,
+                Mathf.Clamp(density*.012f,6f,26f),facing,out pixel,true);
+        }
+
+        bool FindDark(in RgbView image,Vector2 center,float radius,float window,float cos,out Vector2 observed,bool screw=false)
         {
             observed=default;
             int pad=Mathf.Clamp(Mathf.CeilToInt(radius+window+3),6,60);
@@ -201,7 +210,7 @@ namespace Holosight.Vision
                         lumMax=Mathf.Max(lumMax,(c.r+2*c.g+c.b)/4);
                 }
             if(lumMax<109)return false;
-            float threshold=Mathf.Clamp(lumMax*.51f,55f,125f);
+            float threshold=screw?Mathf.Clamp(lumMax*.70f,75f,175f):Mathf.Clamp(lumMax*.51f,55f,125f);
             for(int y=0;y<size;y++)for(int x=0;x<size;x++){
                 var c=image.Pixels[(py-pad+y)*image.Width+(px-pad+x)];
                 int light=(c.r+2*c.g+c.b)/4;
@@ -225,15 +234,29 @@ namespace Holosight.Vision
                     if(y>0)Enqueue(n-size,ref tail);
                     if(y+1<size)Enqueue(n+size,ref tail);
                 }
-                if(minX==0||minY==0||maxX==size-1||maxY==size-1||tail<4)continue;
+                if(minX==0||minY==0||maxX==size-1||maxY==size-1||tail<(screw?2:4))continue;
                 float factor=tail/Mathf.Max(1f,expected);
-                if(factor<.24f||factor>2.85f)continue;
+                if(factor<.24f||factor>(screw?2.2f:2.85f))continue;
                 float shortSide=Mathf.Min(maxY-minY+1,maxX-minX+1);
                 float longSide=Mathf.Max(maxY-minY+1,maxX-minX+1);
                 if(shortSide/longSide<.40f)continue;
                 var target=new Vector2(px-pad+(float)sx/tail,py-pad+(float)sy/tail);
                 float displacement=Vector2.Distance(target,center);
                 if(displacement>window)continue;
+                if(screw)
+                {
+                    int light=0;
+                    for(int j=0;j<8;j++)
+                    {
+                        float a=j*(Mathf.PI/4);
+                        int x=Mathf.RoundToInt(target.x+Mathf.Cos(a)*radius*1.75f);
+                        int y=Mathf.RoundToInt(target.y+Mathf.Sin(a)*radius*1.75f);
+                        if((uint)x>=image.Width||(uint)y>=image.Height)continue;
+                        Color32 c=image.Pixels[y*image.Width+x];
+                        if((c.r+2*c.g+c.b)/4>threshold && !RgbdPoseRefiner.IsForegroundOccluder(c)) light++;
+                    }
+                    if(light<5)continue;
+                }
                 float score=displacement/Mathf.Max(4f,radius)+.63f*Mathf.Abs(Mathf.Log(factor));
                 if(score>=best)continue;
                 best=score;observed=target;found=true;

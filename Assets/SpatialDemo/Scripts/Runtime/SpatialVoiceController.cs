@@ -67,8 +67,16 @@ namespace SpatialDemo.Runtime
         private AndroidSpeechListenerProxy _androidListener;
 #endif
 
+        private bool _voiceReady;
         private void Start()
         {
+            if(GetComponent<SpatialWeekendController>()?.PickingDevice!=true) EnsureReady();
+        }
+
+        public void EnsureReady()
+        {
+            if (_voiceReady)return;
+            _voiceReady=true;
             LoadConfig();
             InitializeVoiceBackendsAsync();
         }
@@ -210,6 +218,7 @@ namespace SpatialDemo.Runtime
 
         public void StartListening()
         {
+            EnsureReady();
             if (IsListening) return;
 
 #if UNITY_ANDROID && !UNITY_EDITOR

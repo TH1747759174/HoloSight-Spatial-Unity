@@ -41,7 +41,7 @@ namespace SpatialDemo.Runtime
     ///   - Smooth animated scan wave, 7-layer CAD bloom interpolation, and spring card transitions
     ///   - 100% SpatialEngine-native URP Dynamic Materials (ZERO custom HLSL, ZERO MaterialPropertyBlock, ZERO Awake() instantiation!)
     /// </summary>
-    public sealed class SpatialWeekendController : MonoBehaviour
+    public sealed partial class SpatialWeekendController : MonoBehaviour
     {
         [Header("Core References")]
         public Camera mainCamera;
@@ -119,7 +119,7 @@ namespace SpatialDemo.Runtime
         public SpatialHandGestureController gestureController;
         public SpatialVoiceController voiceController;
 
-        [Header("Bottom 5-Key VisionOS Dock")]
+        [Header("Inspection toolbar")]
         // 0=透视模式, 1=高危排线, 2=剥层检视, 3=参数面板, 4=深度实测
         public Image[] dockBtnBgs;
         public Image[] dockBtnRims;
@@ -422,6 +422,7 @@ namespace SpatialDemo.Runtime
             RefreshAllUI();
             ApplySpatialDynamicMaterials();
             ApplyExplodedLayerMaterials();
+            InitWorkbench();
         }
 
         private static void SetSpatialNodeVisible(Transform tf, bool visible, Vector3 activeScale)
@@ -489,8 +490,7 @@ namespace SpatialDemo.Runtime
             }
             else
             {
-                // Initial real-headset height compensation (PICO Stage floor origin vs HMD y≈0.35~0.43m) — user can fine-tune freely with the 3D Calibration Orb!
-                _uiCalibOffset = new Vector3(-0.18f, 0.80f, 0.00f);
+                _uiCalibOffset = Vector3.zero;
                 Debug.Log($"[HoloSight CALIB DEFAULT] offset={_uiCalibOffset}");
             }
         }
@@ -567,6 +567,11 @@ namespace SpatialDemo.Runtime
                 depthDiagHudRoot.localRotation = _diagDefaultRot;
             }
 
+            if (bench?.library != null)
+            {
+                uiStageRoot.position = _baseUiAnchorPos + (PickingDevice ? Vector3.zero : _uiCalibOffset);
+                LayoutWorkbench();
+            }
             _hmdUiAnchored = true;
         }
 
@@ -583,7 +588,7 @@ namespace SpatialDemo.Runtime
 
             if (calibrationOrbRoot != null)
             {
-                SetSpatialNodeVisible(calibrationOrbRoot, !_isPicoEmulator, Vector3.one);
+                SetSpatialNodeVisible(calibrationOrbRoot, !_isPicoEmulator, Vector3.one * .50f);
                 if (!_isPicoEmulator)
                 {
                     if (calibrationOrbHaloRing != null)
@@ -886,9 +891,9 @@ namespace SpatialDemo.Runtime
                 BindBtn(dockBtnBgs[4], OnClickToggleDiagnostics);
             }
             BindBtn(inspectorPinBg, OnClickTogglePin);
-            BindBtn(rescanBtnBg, OnClickDestroyAndRebuild);
+            BindBtn(rescanBtnBg, () => { if(Previewing) EnterPhysical(); else OnClickDestroyAndRebuild(); });
             BindBtn(topLockFollowBtnBg, OnClickToggleWorkspaceLock);
-            BindBtn(topRebuildBtnBg, OnClickDestroyAndRebuild);
+            BindBtn(topRebuildBtnBg, () => { if(Previewing) EnterPhysical(); else OnClickDestroyAndRebuild(); });
             BindBtn(topExitBtnBg, OnClickExitApp);
             BindBtn(opacityMinusBtn, () => { fusionOpacity = Mathf.Clamp(fusionOpacity - 0.15f, 0.08f, 1.0f); PlaySfx(uiTapClip); RefreshAllUI(); ApplySpatialDynamicMaterials(); });
             BindBtn(opacityPlusBtn,  () => { fusionOpacity = Mathf.Clamp(fusionOpacity + 0.15f, 0.08f, 1.0f); PlaySfx(uiTapClip); RefreshAllUI(); ApplySpatialDynamicMaterials(); });
@@ -938,16 +943,6 @@ namespace SpatialDemo.Runtime
                 inspectorTabIndex = 1;
                 PlaySfx(uiTapClip);
                 RefreshAllUI();
-            });
-            BindBtn(librarySlotComingSoon1Bg, () =>
-            {
-                PlaySfx(uiTapClip);
-                commandBus?.ShowBanner("当前版本内置 HAC-016 模型 · 后续支持扩展 CAD + ONNX", new Color(0.34f, 0.84f, 1.00f, 1f), 2.6f);
-            });
-            BindBtn(librarySlotComingSoon2Bg, () =>
-            {
-                PlaySfx(uiTapClip);
-                commandBus?.ShowBanner("开放模型库接口 · 后续支持自定义导入 GLB + ONNX 权重", new Color(0.34f, 0.84f, 1.00f, 1f), 2.6f);
             });
             BindBtn(topVoiceBtnBg, () =>
             {
@@ -1006,9 +1001,11 @@ namespace SpatialDemo.Runtime
                 }
             }
 
-            HandleKeyboardShortcuts();
+            if (!PickingDevice && !GuideOpen) HandleKeyboardShortcuts();
             HandleSpatialInputPinchAndTap();
-            if (_isPicoEmulator)
+            if (PickingDevice) return;
+            if (Previewing) SetPracticePose();
+            else if (_isPicoEmulator)
             {
                 StepEmulatorLiveShowcase(Time.unscaledDeltaTime);
             }
@@ -1030,9 +1027,9 @@ namespace SpatialDemo.Runtime
                         _rebuildCooldownUntil = -1f;
                     }
                     StepTrackingPipeline();
-                    if (!Application.isEditor && !_isRealPhysicalLock)
+                    if ((!Application.isEditor || GuideOpen) && !_isRealPhysicalLock)
                     {
-                        if (hologramPreviewEnabled)
+                        if (hologramPreviewEnabled && !GuideOpen)
                             StepStandaloneHologramPreview(Time.unscaledDeltaTime);
                         else
                             _hasLock = false;
@@ -1045,7 +1042,7 @@ namespace SpatialDemo.Runtime
             bool suppressGestures = _isDraggingCalibOrb || _isDraggingOpacitySlider || _activeDragPanel != null ||
                                     _isPullingPartFromUi || _isDraggingSpecimenInAir || _isTwoHandZoomingSpecimen;
             UpdateCalibrationOrbVisualsAndTelemetry(dt, hmdPose);
-            if (gestureController != null && !_isPicoEmulator)
+            if (gestureController != null && !_isPicoEmulator && !GuideOpen)
                 gestureController.TickGestures(dt, hmdPose, suppressGestures);
 
             float effectiveRigScale = GetEffectiveRigScale();
@@ -1087,6 +1084,7 @@ namespace SpatialDemo.Runtime
 
         private void ExecuteSpatialCommand(SpatialCommand cmd)
         {
+            if (PickingDevice || GuideOpen) return;
             float envMul = _isPicoEmulator ? 3.25f : 1.0f;
             switch (cmd.kind)
             {
@@ -1285,6 +1283,18 @@ namespace SpatialDemo.Runtime
             {
                 var inputState = SpatialInputSupport.GetInputState(touch);
                 GameObject hitObj = inputState.targetObject;
+                if (PickingDevice || GuideOpen)
+                {
+                    if (hitObj && hitObj!=calibrationOrbCollider?.gameObject &&
+                        inputState.phase==TouchPhase.Began)
+                    {
+                        Button button=hitObj.GetComponentInParent<Button>();
+                        if(button && button.interactable && button.transform.lossyScale.sqrMagnitude>1e-12f)
+                            button.onClick.Invoke();
+                        continue;
+                    }
+                    if (PickingDevice) continue;
+                }
 
                 // 0.5. 2D UI Part Button -> 3D Pull-Out Break-Out (Pinch & drag >= 2.5cm out of Right Inspector!)
                 if (inputState.phase == TouchPhase.Began && hitObj != null && showInspectorCard && focusPartBtnBgs != null && specimenManager != null)
@@ -1532,7 +1542,7 @@ namespace SpatialDemo.Runtime
                 if (hitObj != null && inputState.phase == TouchPhase.Began)
                 {
                     var btn = hitObj.GetComponentInParent<Button>();
-                    if (btn != null && btn.interactable && btn.transform.lossyScale.sqrMagnitude > 1e-6f)
+                    if (btn != null && btn.interactable && btn.transform.lossyScale.sqrMagnitude > 1e-12f)
                     {
                         if (dockBtnBgs != null)
                         {
@@ -2258,6 +2268,7 @@ namespace SpatialDemo.Runtime
 
         private float GetEffectiveRigScale()
         {
+            if (Previewing) return Application.isEditor ? 1.045f : 4.5f;
             if (_isPicoEmulator) return 3.25f;
             if (!Application.isEditor && !_isRealPhysicalLock && hologramPreviewEnabled) return 2.45f;
             return 1.0f;
@@ -2349,7 +2360,7 @@ namespace SpatialDemo.Runtime
             if (trackingBracketCage != null)
             {
                 // Hide un-exploded corner brackets smoothly during 7-Layer Exploded View so CAD stack floats razor-clean!
-                bool showCage = (_hasLock || _isScanningVisual) && _explodeBlend < 0.20f;
+                bool showCage = !GuideOpen && (_hasLock || _isScanningVisual) && _explodeBlend < 0.20f;
                 SetSpatialNodeVisible(trackingBracketCage, showCage, Vector3.one * rigScale);
                 if (showCage)
                 {
@@ -2362,7 +2373,7 @@ namespace SpatialDemo.Runtime
             {
                 // Honest Digital Twin Pedestal & Badge: visible ONLY in non-physical hologram demo mode,
                 // automatically hidden the instant a real physical Joy-Con is locked by SpatialML!
-                bool isDemoMode = !_isRealPhysicalLock && hologramPreviewEnabled && !Application.isEditor;
+                bool isDemoMode = !_isRealPhysicalLock && hologramPreviewEnabled && !Application.isEditor && !GuideOpen;
                 bool showPedestal = _lockVisualAlpha > 0.01f && isDemoMode && _explodeBlend < 0.25f;
                 SetSpatialNodeVisible(hologramPedestalRoot, showPedestal, Vector3.one * rigScale);
                 if (showPedestal)
@@ -2468,6 +2479,7 @@ namespace SpatialDemo.Runtime
             UpdateSmoothCardPresence(dt);
 
             if (showOverlay) ApplySpatialDynamicMaterials();
+            StepGuide(dt);
         }
 
         private void UpdateSmoothCardPresence(float dt)
@@ -2620,7 +2632,7 @@ namespace SpatialDemo.Runtime
                 }
 
                 bool isHazard = highRiskRibbonsOn && (g == 3 || g == 1);
-                float op01 = Mathf.Clamp01(fusionOpacity);
+                float op01 = GuideOpen ? .28f : Mathf.Clamp01(fusionOpacity);
                 float alphaCurve = Mathf.Pow(op01, 1.35f);
                 float emCurve = Mathf.Pow(op01, 1.85f);
 
@@ -2688,116 +2700,28 @@ namespace SpatialDemo.Runtime
 
         private void UpdateHudTelemetry()
         {
-            if (topStatusLineText != null)
-            {
-                if (commandBus != null && commandBus.HasActiveBanner)
-                {
-                    topStatusLineText.text = commandBus.ActiveBannerText;
-                    if (topStatusDot != null) topStatusDot.color = commandBus.ActiveBannerAccent;
-                    if (topIslandRim != null) topIslandRim.color = commandBus.ActiveBannerAccent;
-                }
-                else if (_zeroCheatActive)
-                {
-                    topStatusLineText.text = _zeroCheatBannerText;
-                    if (topStatusDot != null) topStatusDot.color = _zeroCheatBannerColor;
-                    if (topIslandRim != null) topIslandRim.color = _zeroCheatBannerColor;
-                }
-                else if (_isScanningVisual)
-                {
-                    topStatusLineText.text = (_rebuildCooldownUntil > 0f)
-                        ? "已销毁旧扫描模型  ·  正在重新扫描重建..."
-                        : "正在扫描识别白色 Joy-Con R  ·  SpatialML 特征配准中...";
-                    if (topStatusDot != null) topStatusDot.color = new Color(0.30f, 0.84f, 1.00f, 1f);
-                    if (topIslandRim != null) topIslandRim.color = new Color(0.36f, 0.86f, 1.00f, 0.62f);
-                }
-                else if (highRiskRibbonsOn)
-                {
-                    topStatusLineText.text = "高危预警  ·  SL/SR 排线 & 电池 2-Pin（开壳角度 < 30°）";
-                    if (topStatusDot != null) topStatusDot.color = new Color(1.00f, 0.34f, 0.26f, 1f);
-                    if (topIslandRim != null) topIslandRim.color = new Color(1.00f, 0.38f, 0.30f, 0.82f);
-                }
-                else if (selectedPartHighlight >= 0)
-                {
-                    string[] pLbl = { "SL/SR 侧滑轨排线", "525mAh 锂电池", "HAC-016 主板", "6HLa 摇杆模组" };
-                    topStatusLineText.text = $"原位聚焦：{pLbl[selectedPartHighlight]}  ·  77 零件已锁定";
-                    if (topStatusDot != null) topStatusDot.color = new Color(0.22f, 0.92f, 0.68f, 1f);
-                    if (topIslandRim != null) topIslandRim.color = new Color(1.00f, 1.00f, 1.00f, 0.30f);
-                }
-                else if (!_hasLock)
-                {
-                    string st = (sensorBridge != null && !sensorBridge.IsVstReady)
-                        ? sensorBridge.VstStatus
-                        : "仅实物追踪  ·  将白色 Joy-Con R 置于眼前 35~55cm";
-                    topStatusLineText.text = st;
-                    if (topStatusDot != null) topStatusDot.color = new Color(1.00f, 0.78f, 0.28f, 1f);
-                    if (topIslandRim != null) topIslandRim.color = new Color(1.00f, 0.80f, 0.34f, 0.56f);
-                }
-                else if (!Application.isEditor && !_isRealPhysicalLock && hologramPreviewEnabled)
-                {
-                    topStatusLineText.text = "数字孪生演练标本  ·  未检测到实物（对准手柄自动贴合）";
-                    if (topStatusDot != null) topStatusDot.color = new Color(0.24f, 0.88f, 1.00f, 1f);
-                    if (topIslandRim != null) topIslandRim.color = new Color(0.28f, 0.86f, 1.00f, 0.42f);
-                }
-                else
-                {
-                    string mlMs = (useOnnxFrontend && onnxEstimator != null && onnxEstimator.IsModelLoaded) ? $"{onnxEstimator.LastInferenceMs:F0}ms" : "几何";
-                    topStatusLineText.text = $"实物手柄已识别锁定  ·  1:1 原位透视 ({_activeSourceTag} {mlMs})";
-                    if (topStatusDot != null) topStatusDot.color = new Color(0.20f, 0.92f, 0.64f, 1f);
-                    if (topIslandRim != null) topIslandRim.color = new Color(0.20f, 0.92f, 0.64f, 0.36f);
-                }
-            }
+            if (bench?.library != null) SetHeader();
 
             if (sensorBridge != null)
                 sensorBridge.PreviewUploadEnabled = Application.isEditor || showDepthDiagnostics;
 
             if (showDepthDiagnostics && diagMetricsText != null)
             {
-                if (_isPicoEmulator)
+                if (sensorBridge != null)
                 {
-                    if (depthPreviewRawImage != null && _emuDepthTex != null) depthPreviewRawImage.texture = _emuDepthTex;
-                    if (rgbPreviewRawImage != null && _emuRgbTex != null) rgbPreviewRawImage.texture = _emuRgbTex;
-                    string modeLabel = trackingMode == SpatialTrackingMode.SpatialMlRgbOnly ? "纯RGB 模式 (深度关闭)" : "RGB+Depth 融合模式";
-                    diagMetricsText.text =
-                        $"后端 · PICO OS 6.3 空间引擎 (SpatialAdapter)\n" +
-                        $"模式 · {modeLabel}\n" +
-                        $"深度 · 模拟器无物理相机 · 空间预览 0.62m\n" +
-                        $"模型 · 77 零件工业 CAD + 端侧 ONNX (4.3MB)\n" +
-                        $"求解 · {_lastSolveMs:F1}ms · 残差 {_lastDepthResidualMm:F1}mm · 深度 {(_lastDepthAccepted ? "启用" : "关闭")}";
-                    return;
+                    depthPreviewRawImage.texture=sensorBridge.DepthPreviewTexture;
+                    rgbPreviewRawImage.texture=sensorBridge.LeftPreviewTexture;
                 }
-
-                if (depthPreviewRawImage != null && sensorBridge != null && sensorBridge.DepthPreviewTexture != null)
-                    depthPreviewRawImage.texture = sensorBridge.DepthPreviewTexture;
-                if (rgbPreviewRawImage != null && sensorBridge != null && sensorBridge.LeftPreviewTexture != null)
-                    rgbPreviewRawImage.texture = sensorBridge.LeftPreviewTexture;
-
-                string cenStr = (sensorBridge != null && !float.IsNaN(sensorBridge.CenterDepthMeters)) ? $"{sensorBridge.CenterDepthMeters:F2}m" : "--";
-                string rawStr = sensorBridge != null ? $"{sensorBridge.RawDepthMin:F2}~{sensorBridge.RawDepthMax:F2}({sensorBridge.DetectedDepthUnit})" : "--";
-                string onnxStr = (useOnnxFrontend && onnxEstimator != null)
-                    ? onnxEstimator.LastDirect
-                        ? $"CAD · {onnxEstimator.LastInferenceMs:F0}ms · 匹配误差 {onnxEstimator.LastAtlasCost:F2}"
-                        : $"{onnxEstimator.ActiveBackendName} {onnxEstimator.LastInferenceMs:F0}ms | Blob:{onnxEstimator.LastBlobPixels}/{onnxEstimator.LastForegroundPixels} Inl:{onnxEstimator.LastInliers} ({onnxEstimator.LastMedianReprojPx:F1}px)"
-                    : "关闭 (纯几何对比)";
-
-                string errLine = _zeroCheatActive
-                    ? $"\n真值比对 · 位置 {_lastGtPosErrMm:F1}mm · Z {_lastGtZErrMm:F1}mm · 角 {_lastGtRotErrDeg:F1}°"
-                    : "";
-
-                string kLine = sensorBridge != null
-                    ? $"标定 · K({sensorBridge.IntrinsicsFx:F0},{sensorBridge.IntrinsicsFy:F0}) · {sensorBridge.ExtrinsicModeTag} · 距 {_lastCamDistMeters:F2}m"
-                    : "标定 · --";
-
-                diagMetricsText.text =
-                    $"VST  · {(sensorBridge != null ? sensorBridge.VstStatus : "--")}\n" +
-                    $"深度 · 有效 {(sensorBridge != null ? sensorBridge.ValidDepthRatio * 100f : 0f):F0}% · 中心 {cenStr} · {rawStr}\n" +
-                    $"ONNX · {onnxStr}\n" +
-                    $"求解 · {_lastSolveMs:F1}ms · 残差 {_lastDepthResidualMm:F1}mm · 深度 {(_lastDepthAccepted ? "启用" : "关闭")}\n" +
-                    $"{kLine}{errLine}";
+                diagMetricsText.text = Previewing ? "演练模式 · 相机未启用" :
+                    sensorBridge==null || !sensorBridge.IsVstReady ? "等待相机画面" :
+                    $"彩色帧率    {sensorBridge.VstFps:F0} Hz       深度有效    {sensorBridge.ValidDepthRatio*100:F0}%\n"+
+                    $"位姿求解    {_lastSolveMs:F1} ms      距离    {_lastCamDistMeters*100:F0} cm";
             }
         }
 
         public void OnClickToggleHologramPreview()
         {
+            if (Previewing) { EnterPhysical(); return; }
             hologramPreviewEnabled = !hologramPreviewEnabled;
             if (hologramPreviewEnabled && !Application.isEditor)
                 TryAnchorUiStageToHmd(force: true);
@@ -2813,6 +2737,11 @@ namespace SpatialDemo.Runtime
 
         public void OnClickDestroyAndRebuild()
         {
+            if(GuideOpen)
+            {
+                GuideVisible=false;
+                SetSpatialNodeVisible(bench.points,false,Vector3.one);
+            }
             _gate.Reset();
             _lastVisualAxis = _recoveryUntil = _pendingRecoveryAt = double.NegativeInfinity;
             _returnUntil = 0;
@@ -2947,214 +2876,7 @@ namespace SpatialDemo.Runtime
 
         private void RefreshAllUI()
         {
-            // Bottom 5-Key VisionOS Spatial Dock (Restrained Smoked Glass + Luminous Frosted Highlight, Safety Coral for High-Risk)
-            if (dockBtnBgs != null && dockBtnBgs.Length >= 5)
-            {
-                string[] modeSub  = { "头瞄焦点", "全身透视", "并排拆解" };
-                string[] layerSub = { "全层显示", "电池排线", "主板摇杆" };
-
-                Color frostedActiveBg  = new Color(1.00f, 1.00f, 1.00f, 0.16f);
-                Color frostedActiveRim = new Color(1.00f, 1.00f, 1.00f, 0.44f);
-                Color iceSubCol        = new Color(0.40f, 0.88f, 1.00f, 1.00f);
-
-                SetDockChip(0, "透视模式", modeSub[(int)viewMode],
-                    active: true,
-                    activeBg: frostedActiveBg,
-                    activeRim: frostedActiveRim,
-                    activeTitleCol: Color.white,
-                    activeSubCol: viewMode == SpatialXRayViewMode.SideBySideExploded
-                        ? new Color(0.42f, 0.96f, 0.76f, 0.98f)
-                        : iceSubCol);
-
-                SetDockChip(1, "高危排线", highRiskRibbonsOn ? "预警开启" : "安全保护",
-                    active: highRiskRibbonsOn,
-                    activeBg: new Color(0.88f, 0.23f, 0.19f, 0.94f),
-                    activeRim: new Color(1.00f, 0.64f, 0.56f, 0.88f),
-                    activeTitleCol: Color.white,
-                    activeSubCol: new Color(1.00f, 0.90f, 0.88f, 0.96f));
-
-                SetDockChip(2, "剥层检视", layerSub[depthLayerFilter],
-                    active: depthLayerFilter > 0,
-                    activeBg: frostedActiveBg,
-                    activeRim: frostedActiveRim,
-                    activeTitleCol: Color.white,
-                    activeSubCol: iceSubCol);
-
-                SetDockChip(3, "参数面板", showInspectorCard ? "已展开" : "精简隐藏",
-                    active: showInspectorCard,
-                    activeBg: frostedActiveBg,
-                    activeRim: frostedActiveRim,
-                    activeTitleCol: Color.white,
-                    activeSubCol: iceSubCol);
-
-                SetDockChip(4, "深度实测", showDepthDiagnostics ? "诊断中" : "SpatialML",
-                    active: showDepthDiagnostics,
-                    activeBg: frostedActiveBg,
-                    activeRim: frostedActiveRim,
-                    activeTitleCol: Color.white,
-                    activeSubCol: iceSubCol);
-            }
-
-            // Right Inspector & Left Diagnostics Card states (Deep ice-cyan active fill with crisp white text!)
-            if (inspectorPinBg != null && inspectorPinLabel != null)
-            {
-                bool draggingInsp = !isInspectorPinned || _activeDragPanel == inspectorCardRoot;
-                inspectorPinBg.color = draggingInsp ? new Color(0.10f, 0.50f, 0.72f, 0.94f) : new Color(1.00f, 1.00f, 1.00f, 0.11f);
-                inspectorPinLabel.text = draggingInsp ? "○ 拖移中" : "● 可随手拖";
-                inspectorPinLabel.color = Color.white;
-                if (inspectorRim != null)
-                    inspectorRim.color = draggingInsp ? new Color(0.46f, 0.94f, 1.00f, 0.88f) : new Color(1.00f, 1.00f, 1.00f, 0.24f);
-            }
-
-            // Top Dynamic Island Calibration Reset Pill state!
-            if (topLockFollowBtnBg != null && topLockFollowBtnLabel != null)
-            {
-                bool hasCalib = _uiCalibOffset.sqrMagnitude > 0.0004f;
-                topLockFollowBtnBg.color = hasCalib
-                    ? new Color(0.74f, 0.48f, 0.10f, 0.88f)
-                    : new Color(0.10f, 0.48f, 0.72f, 0.56f);
-                if (topLockFollowBtnRim != null)
-                    topLockFollowBtnRim.color = hasCalib
-                        ? new Color(1.00f, 0.84f, 0.42f, 0.92f)
-                        : new Color(0.46f, 0.92f, 1.00f, 0.82f);
-                topLockFollowBtnLabel.text = hasCalib ? "● 校准归零" : "○ 校准球";
-                topLockFollowBtnLabel.color = Color.white;
-            }
-
-            // Top Dynamic Island Voice Mic Pill live visual state (deep electric blue with pure white text!)
-            if (topVoiceBtnBg != null && topVoiceBtnLabel != null)
-            {
-                bool listening = voiceController != null && voiceController.IsListening;
-                topVoiceBtnBg.color = listening
-                    ? new Color(0.10f, 0.48f, 0.76f, 0.94f)
-                    : new Color(1.00f, 1.00f, 1.00f, 0.12f);
-                if (topVoiceBtnRim != null)
-                    topVoiceBtnRim.color = listening
-                        ? new Color(0.52f, 0.92f, 1.00f, 0.98f)
-                        : new Color(1.00f, 1.00f, 1.00f, 0.34f);
-                topVoiceBtnLabel.text = listening ? "● 聆听中" : "○ 语音";
-                topVoiceBtnLabel.color = Color.white;
-            }
-            if (diagRim != null)
-                diagRim.color = (_activeDragPanel == depthDiagHudRoot) ? new Color(0.42f, 0.88f, 1.00f, 0.80f) : new Color(1.00f, 1.00f, 1.00f, 0.24f);
-
-            // 2x Retina Continuous Opacity Slider (left-pinned localScale.x for PICO SpatialEngine GLB quad compatibility!)
-            if (opacityFillRect != null)
-            {
-                float t = Mathf.Clamp01((fusionOpacity - 0.08f) / 0.92f);
-                opacityFillRect.localScale = new Vector3(Mathf.Lerp(0.05f, 1.00f, t), 1f, 1f);
-                if (opacityKnobRect != null)
-                {
-                    float z = opacityKnobRect.localPosition.z;
-                    opacityKnobRect.localPosition = new Vector3(Mathf.Lerp(-174f, 174f, t), 0f, z);
-                }
-            }
-            if (opacityValueLabel != null)
-                opacityValueLabel.text = $"{Mathf.RoundToInt(fusionOpacity * 100f)}%";
-
-            // VisionOS Dark-Glass Deep Ice-Cyan Active Pills + Pure White Ink (>8:1 contrast, ZERO glare, 100% SpatialAdapter TMP-safe!)
-            Color pillOnBg    = new Color(0.09f, 0.46f, 0.68f, 0.92f);
-            Color pillOnRim   = new Color(0.46f, 0.94f, 1.00f, 0.98f);
-            Color pillOnInk   = Color.white;
-            Color pillOffInk  = new Color(0.94f, 0.96f, 1.00f, 0.92f);
-
-            HighlightTiles(focusPartBtnBgs, focusPartBtnRims, selectedPartHighlight,
-                pillOnBg, pillOnRim, pillOnInk,
-                new Color(1.00f, 1.00f, 1.00f, 0.07f), new Color(1.00f, 1.00f, 1.00f, 0.14f), pillOffInk);
-
-            // Closed-loop "Pulled-Out" emerald highlight + dynamic [已取出] badge on whichever 3D part is currently floating in air!
-            int activeSpecimenIdx = (specimenManager != null && specimenManager.IsSpecimenActive) ? specimenManager.ActivePartIndex : -1;
-            if (focusPartBtnBgs != null)
-            {
-                for (int i = 0; i < focusPartBtnBgs.Length; i++)
-                {
-                    bool pulled = (i == activeSpecimenIdx);
-                    if (pulled && focusPartBtnBgs[i] != null)
-                    {
-                        focusPartBtnBgs[i].color = new Color(0.07f, 0.48f, 0.39f, 0.94f);
-                        if (focusPartBtnRims != null && i < focusPartBtnRims.Length && focusPartBtnRims[i] != null)
-                            focusPartBtnRims[i].color = new Color(0.38f, 0.98f, 0.80f, 1.00f);
-                    }
-                    if (focusPartBadgeBgs != null && i < focusPartBadgeBgs.Length && focusPartBadgeBgs[i] != null)
-                        focusPartBadgeBgs[i].color = pulled
-                            ? new Color(0.18f, 0.92f, 0.68f, 0.36f)
-                            : new Color(0.24f, 0.86f, 1.00f, 0.18f);
-                    if (focusPartBadgeTexts != null && i < focusPartBadgeTexts.Length && focusPartBadgeTexts[i] != null)
-                        focusPartBadgeTexts[i].text = pulled ? "已取出" : "3D";
-                }
-            }
-
-            HighlightTiles(trackingSourceBtnBgs, trackingSourceBtnRims, (int)trackingMode,
-                pillOnBg, pillOnRim, pillOnInk,
-                new Color(0.00f, 0.00f, 0.00f, 0.00f), new Color(0.00f, 0.00f, 0.00f, 0.00f), new Color(0.86f, 0.91f, 0.98f, 0.80f));
-
-            if (onnxToggleBtnBg != null && onnxToggleBtnLabel != null)
-            {
-                onnxToggleBtnBg.color = useOnnxFrontend
-                    ? new Color(0.10f, 0.68f, 0.46f, 0.28f)
-                    : new Color(1.00f, 1.00f, 1.00f, 0.07f);
-                onnxToggleBtnLabel.color = useOnnxFrontend
-                    ? new Color(0.80f, 1.00f, 0.90f, 1f)
-                    : new Color(0.82f, 0.87f, 0.94f, 0.80f);
-                onnxToggleBtnLabel.text = useOnnxFrontend ? "端侧 ONNX：开启" : "端侧 ONNX：关闭";
-            }
-
-            if (hologramToggleBtnBg != null && hologramToggleBtnLabel != null)
-            {
-                hologramToggleBtnBg.color = hologramPreviewEnabled
-                    ? new Color(0.14f, 0.56f, 0.78f, 0.34f)
-                    : new Color(1.00f, 1.00f, 1.00f, 0.07f);
-                hologramToggleBtnLabel.color = hologramPreviewEnabled
-                    ? new Color(0.84f, 0.96f, 1.00f, 1f)
-                    : new Color(0.82f, 0.87f, 0.94f, 0.80f);
-                hologramToggleBtnLabel.text = hologramPreviewEnabled ? "无实物全息：开启" : "无实物全息：关闭";
-            }
-
-            // Right Inspector Card Segmented Tabs (0 = 零件拆解 | 1 = 识别模型库)
-            if (inspectorTitleText != null)
-                inspectorTitleText.text = inspectorTabIndex == 1 ? "识别模型库" : "透视与零件";
-            if (inspectorPartsPage != null)
-                SetSpatialNodeVisible(inspectorPartsPage, inspectorTabIndex == 0, Vector3.one);
-            if (inspectorLibraryPage != null)
-                SetSpatialNodeVisible(inspectorLibraryPage, inspectorTabIndex == 1, Vector3.one);
-
-            if (inspectorTabPartsBg != null)
-                inspectorTabPartsBg.color = inspectorTabIndex == 0 ? pillOnBg : new Color(0f, 0f, 0f, 0f);
-            if (inspectorTabPartsRim != null)
-                inspectorTabPartsRim.color = inspectorTabIndex == 0 ? pillOnRim : new Color(0f, 0f, 0f, 0f);
-            if (inspectorTabLibraryBg != null)
-                inspectorTabLibraryBg.color = inspectorTabIndex == 1 ? pillOnBg : new Color(0f, 0f, 0f, 0f);
-            if (inspectorTabLibraryRim != null)
-                inspectorTabLibraryRim.color = inspectorTabIndex == 1 ? pillOnRim : new Color(0f, 0f, 0f, 0f);
-
-            if (libraryModelStateLabel != null)
-            {
-                if (_isRealPhysicalLock)
-                {
-                    libraryModelStateLabel.text = "● 实物已识别锁定";
-                    libraryModelStateLabel.color = new Color(0.28f, 0.96f, 0.70f, 1f);
-                }
-                else if (hologramPreviewEnabled)
-                {
-                    libraryModelStateLabel.text = "◇ 演练标本展示中";
-                    libraryModelStateLabel.color = new Color(0.42f, 0.92f, 1.00f, 1f);
-                }
-                else
-                {
-                    libraryModelStateLabel.text = "○ 等待实物扫描";
-                    libraryModelStateLabel.color = new Color(1.00f, 0.82f, 0.36f, 1f);
-                }
-            }
-            if (libraryHologramBtnBg != null && libraryHologramBtnLabel != null)
-            {
-                libraryHologramBtnBg.color = hologramPreviewEnabled
-                    ? new Color(0.14f, 0.56f, 0.78f, 0.38f)
-                    : new Color(1.00f, 1.00f, 1.00f, 0.08f);
-                libraryHologramBtnLabel.color = hologramPreviewEnabled
-                    ? new Color(0.86f, 0.98f, 1.00f, 1f)
-                    : new Color(0.84f, 0.89f, 0.96f, 0.82f);
-                libraryHologramBtnLabel.text = hologramPreviewEnabled ? "演练标本：开启" : "演练标本：关闭";
-            }
+            RefreshTools();
 
             // Update 3D Floating Part Callout Copy (Superimposed Parts + Direct 3D Exploded Layer Inspection!)
             if (calloutTitleText != null && calloutSubText != null)
@@ -3223,41 +2945,6 @@ namespace SpatialDemo.Runtime
         {
             if (calloutRim != null) calloutRim.color = new Color(1.00f, 1.00f, 1.00f, 0.34f);
             if (calloutAccentDot != null) calloutAccentDot.color = new Color(0.24f, 0.92f, 0.72f, 1f);
-        }
-
-        private void SetDockChip(int idx, string title, string sub, bool active, Color activeBg, Color activeRim, Color activeTitleCol, Color activeSubCol)
-        {
-            if (dockBtnBgs[idx] != null)
-                dockBtnBgs[idx].color = active ? activeBg : new Color(0.00f, 0.00f, 0.00f, 0.00f);
-            if (dockBtnRims != null && idx < dockBtnRims.Length && dockBtnRims[idx] != null)
-                dockBtnRims[idx].color = active ? activeRim : new Color(0.00f, 0.00f, 0.00f, 0.00f);
-            if (dockBtnTitles != null && idx < dockBtnTitles.Length && dockBtnTitles[idx] != null)
-            {
-                dockBtnTitles[idx].text = title;
-                dockBtnTitles[idx].color = active ? activeTitleCol : new Color(0.94f, 0.96f, 1.00f, 0.86f);
-            }
-            if (dockBtnSubs != null && idx < dockBtnSubs.Length && dockBtnSubs[idx] != null)
-            {
-                dockBtnSubs[idx].text = sub;
-                dockBtnSubs[idx].color = active ? activeSubCol : new Color(0.80f, 0.86f, 0.94f, 0.56f);
-            }
-        }
-
-        private static void HighlightTiles(Image[] bgs, Image[] rims, int activeIdx, Color onBg, Color onRim, Color onInk, Color offBg, Color offRim, Color offInk)
-        {
-            if (bgs == null) return;
-            for (int i = 0; i < bgs.Length; i++)
-            {
-                bool on = (i == activeIdx);
-                if (bgs[i] != null)
-                {
-                    bgs[i].color = on ? onBg : offBg;
-                    var lbl = bgs[i].GetComponentInChildren<TextMeshProUGUI>(true);
-                    if (lbl != null) lbl.color = on ? onInk : offInk;
-                }
-                if (rims != null && i < rims.Length && rims[i] != null)
-                    rims[i].color = on ? onRim : offRim;
-            }
         }
 
         private static void SampleAtlasDownscale(in RgbView src, Color32[] dst)
