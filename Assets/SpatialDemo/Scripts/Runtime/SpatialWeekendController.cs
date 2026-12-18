@@ -261,6 +261,8 @@ namespace SpatialDemo.Runtime
         private bool _lastUseOnnx = true;
         private string _lastExtrinsics;
         private double _nextFrameDiag;
+        private double _lastVisualAxis = double.NegativeInfinity;
+        private Quaternion _axisVelocity = Quaternion.identity;
         private Vector3 _uiCalibOffset = Vector3.zero;
         private bool _isDraggingCalibOrb;
         private Vector3 _calibDragStartHandPos;
@@ -851,6 +853,7 @@ namespace SpatialDemo.Runtime
                 {
                     _atlasMatcher = new JoyConImageMatcher();
                     _atlasMatcher.Load(joyConAtlasAsset.bytes);
+                if (onnxEstimator != null) onnxEstimator.BindOrientationAtlas(_atlasMatcher);
                     _atlasScratch = new Color32[JoyConImageMatcher.Size * JoyConImageMatcher.Size];
                     _atlasLoaded = true;
                     float scale = 1f / Hac016TargetProfile.WorkbenchScale;
@@ -1545,14 +1548,24 @@ namespace SpatialDemo.Runtime
             _rawWorldVel = Vector3.zero;
             _rawWorldDeltaRot = Quaternion.identity;
             _gate.Reset();
+            _lastVisualAxis = double.NegativeInfinity;
+            _axisVelocity = Quaternion.identity;
             _lastFrameTime = double.NaN;
             _lastDepthAccepted = false;
             _refiner?.ResetTracking();
         }
 
 #if UNITY_EDITOR
+        public bool ReplayAccepted { get; private set; }
         private double _testClock;
         private bool DevicePipeline => !Application.isEditor || _testClock > 0;
+
+        public void RestartReplay()
+        {
+            ResetDeviceTrack();
+            _testClock = 0;
+            _lastFrameId = 0;
+        }
 
         public bool ReplayDeviceStep(double time, out Pose output)
         {
@@ -1563,6 +1576,7 @@ namespace SpatialDemo.Runtime
             }
             _testClock = time;
             StepTrackingPipeline(true);
+            ReplayAccepted = _gate.LastAccepted == time;
             output = new Pose(GetCalibratedWorldPos(), DisplayRotation);
             return _isRealPhysicalLock;
         }
@@ -1713,8 +1727,8 @@ namespace SpatialDemo.Runtime
 
                 // REAL PICO HARDWARE ULTRA-FAST NEURAL PATH (~15-35ms, ZERO 35ms RecoverFromShell stall!):
                 // Uses blob-isolated 2D-3D NOCS 6DoF pose + Ray-Scaled Blob-Median Depth Z calibration directly!
-                if (!Application.isEditor && useOnnxFrontend && hasSeed && onnxEstimator != null &&
-                    seedInliers >= 18 && onnxEstimator.LastMedianReprojPx <= 10.5f)
+                if (device && useOnnxFrontend && hasSeed && onnxEstimator != null &&
+                    (onnxEstimator.LastAtlasUsed || (seedInliers >= 18 && onnxEstimator.LastMedianReprojPx <= 10.5f)))
                 {
                     chosenCamPos = seedCamPos;
                     chosenCamRot = seedCamRot;
@@ -1868,6 +1882,26 @@ namespace SpatialDemo.Runtime
 
                 Vector3 worldPos = camWorldPose.position + camWorldPose.rotation * chosenCamPos;
                 Quaternion worldRot = camWorldPose.rotation * chosenCamRot;
+                // Do not snap to the opposite side on a brief loss of the rail or stick.
+                // This prediction expires independently of the positional track.
+                bool ranked = device && useOnnxFrontend && onnxEstimator != null &&
+                              onnxEstimator.guardedPose && onnxEstimator.resolveOrientation;
+                bool strongAxis = ranked && onnxEstimator.LastAtlasUsed && onnxEstimator.LastAtlasCost < .155f;
+                if (ranked && poseValid && _isRealPhysicalLock && !strongAxis && now-_lastVisualAxis<.32)
+                {
+                    float maxStep = Mathf.Clamp(360f * solveDt, 10f, 26f);
+                    var predicted = _axisVelocity * _rawPrevWorldRot;
+                    float turn = Quaternion.Angle(predicted, worldRot);
+                    if (turn>maxStep)
+                        worldRot = Quaternion.Slerp(predicted, worldRot, turn>45f ? .02f : .20f);
+                }
+                // A simultaneously implausible range and axis after occlusion is
+                // not a relocalization. Let the normal loss timer release the track.
+                if (ranked && poseValid && _isRealPhysicalLock && !strongAxis &&
+                    Vector3.Distance(worldPos,_rawPrevWorldPos)>.075f &&
+                    (Quaternion.Angle(camWorldPose.rotation * chosenCamRot, _rawPrevWorldRot)>55f ||
+                     (_consecutiveMisses>=4 && !onnxEstimator.LastAtlasUsed)))
+                    poseValid=false;
                 bool relocalized = false;
                 if (poseValid && (!device || _gate.Accept(now, new Pose(worldPos, worldRot),
                     new Pose(_rawPrevWorldPos, _rawPrevWorldRot), _rawWorldVel, solveDt, _isRealPhysicalLock, out relocalized)))
@@ -1887,6 +1921,15 @@ namespace SpatialDemo.Runtime
                         _rawWorldVel = Vector3.zero;
                         _rawWorldDeltaRot = Quaternion.identity;
                     }
+                    if (ranked)
+                    {
+                        if (strongAxis) _lastVisualAxis = now;
+                        if (!_hasRawPrev) _axisVelocity = Quaternion.identity;
+                        else if (strongAxis || onnxEstimator.LastAtlasUsed)
+                            _axisVelocity = Quaternion.Slerp(_axisVelocity,
+                                Quaternion.RotateTowards(Quaternion.identity, _rawWorldDeltaRot, 11f), .35f);
+                        else _axisVelocity = Quaternion.Slerp(_axisVelocity, Quaternion.identity, .18f);
+                    }
                     _rawPrevWorldPos = worldPos;
                     _rawPrevWorldRot = worldRot;
                     _hasRawPrev = true;
@@ -1897,7 +1940,9 @@ namespace SpatialDemo.Runtime
                     if (!_isRealPhysicalLock) PlaySfx(scanLockClip);
                     _isRealPhysicalLock = true;
                     _hasLock = true;
-                    _activeSourceTag = _lastUsedLandmarks
+                    _activeSourceTag = ranked && onnxEstimator.LastAtlasUsed
+                        ? (onnxEstimator.LastDirect ? "ONNX + CAD" : "CAD 朝向校正")
+                        : _lastUsedLandmarks
                         ? (rightView.IsValid ? "双目特征" : "单目特征") + (_lastDepthAccepted ? "+深度" : "")
                         : (_lastDepthAccepted ? (useOnnxFrontend ? "ONNX+深度Z" : "几何 RGB-D") : "ONNX 6DoF");
                 }
@@ -1925,7 +1970,9 @@ namespace SpatialDemo.Runtime
                 Debug.Log($"[HoloSight FRAME] id={_lastFrameId} rgbAgeMs={(now-_lastFrameTime)*1000:F1} " +
                     $"depthAgeMs={depthAge:F1} depth={wantDepth} E={_lastExtrinsics} accepted={accepted} " +
                     $"miss={_consecutiveMisses} solveMs={_lastSolveMs:F1} inferMs={inferMs:F1} " +
-                    $"world={_lockedWorldPos:F4} display={GetCalibratedWorldPos():F4}");
+                    $"world={_lockedWorldPos:F4} display={GetCalibratedWorldPos():F4} " +
+                    $"atlas={onnxEstimator?.LastAtlasUsed} direct={onnxEstimator?.LastDirect} " +
+                    $"cost={onnxEstimator?.LastAtlasCost:F3} atlasMs={onnxEstimator?.LastAtlasMs:F2}");
             }
         }
 
@@ -2691,7 +2738,9 @@ namespace SpatialDemo.Runtime
                 string cenStr = (sensorBridge != null && !float.IsNaN(sensorBridge.CenterDepthMeters)) ? $"{sensorBridge.CenterDepthMeters:F2}m" : "--";
                 string rawStr = sensorBridge != null ? $"{sensorBridge.RawDepthMin:F2}~{sensorBridge.RawDepthMax:F2}({sensorBridge.DetectedDepthUnit})" : "--";
                 string onnxStr = (useOnnxFrontend && onnxEstimator != null)
-                    ? $"{onnxEstimator.ActiveBackendName} {onnxEstimator.LastInferenceMs:F0}ms | Blob:{onnxEstimator.LastBlobPixels}/{onnxEstimator.LastForegroundPixels} Inl:{onnxEstimator.LastInliers} ({onnxEstimator.LastMedianReprojPx:F1}px)"
+                    ? onnxEstimator.LastDirect
+                        ? $"CAD · {onnxEstimator.LastInferenceMs:F0}ms · 匹配误差 {onnxEstimator.LastAtlasCost:F2}"
+                        : $"{onnxEstimator.ActiveBackendName} {onnxEstimator.LastInferenceMs:F0}ms | Blob:{onnxEstimator.LastBlobPixels}/{onnxEstimator.LastForegroundPixels} Inl:{onnxEstimator.LastInliers} ({onnxEstimator.LastMedianReprojPx:F1}px)"
                     : "关闭 (纯几何对比)";
 
                 string errLine = _zeroCheatActive
@@ -2729,6 +2778,8 @@ namespace SpatialDemo.Runtime
         public void OnClickDestroyAndRebuild()
         {
             _gate.Reset();
+            _lastVisualAxis = double.NegativeInfinity;
+            _axisVelocity = Quaternion.identity;
             _lastFrameId = sensorBridge != null ? sensorBridge.FrameId : 0;
             _isRealPhysicalLock = false;
             _hasLock = false;

@@ -29,6 +29,15 @@ namespace SpatialDemo.Runtime
         public bool preferGpuCompute = true;
         [Tooltip("A/B: disable to use the original V6 device sampling and distance policy.")]
         public bool guardedPose = true;
+        [Tooltip("Rank both axis directions against the CAD atlas in the guarded device path.")]
+        public bool resolveOrientation = true;
+        private Hac016Orientation _orientation;
+        public void BindOrientationAtlas(JoyConImageMatcher atlas) => _orientation ??= new Hac016Orientation(atlas);
+        public float LastAtlasCost { get; private set; }
+        public float LastAtlasMs { get; private set; }
+        public bool LastAtlasUsed { get; private set; }
+        public bool LastRecovered { get; private set; }
+        public bool LastDirect { get; private set; }
         public bool LastRefined { get; private set; }
         public float LastFinalReprojection { get; private set; }
         public float LastRefineMs { get; private set; }
@@ -42,10 +51,11 @@ namespace SpatialDemo.Runtime
                 using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
                 using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
                 using var intent = activity.Call<AndroidJavaObject>("getIntent");
+                resolveOrientation = intent.Call<bool>("getBooleanExtra", "holosight_orientation", resolveOrientation);
                 guardedPose = intent.Call<bool>("getBooleanExtra", "holosight_guarded", guardedPose);
             }
             catch (Exception e) { Debug.LogWarning($"[HoloSight] A/B override unavailable: {e.Message}"); }
-            Debug.Log($"[HoloSight] guardedPose={guardedPose}");
+            Debug.Log($"[HoloSight] guardedPose={guardedPose} orientation={resolveOrientation}");
         }
 #endif
 
@@ -217,6 +227,9 @@ namespace SpatialDemo.Runtime
             LastMonocularZ = 0f;
             LastCandidateZ = LastFinalReprojection = float.NaN;
             LastRefined = false;
+            LastAtlasUsed = LastRecovered = LastDirect = false;
+            LastAtlasMs = 0;
+            LastAtlasCost = 2f;
             LastRefineMs = 0;
             LastInliers = LastDepthPointCount = LastForegroundPixels = LastBlobPixels = 0;
             LastBlobDepthZ = float.NaN;
@@ -447,6 +460,39 @@ namespace SpatialDemo.Runtime
             float blobDepthZ = (canUseDepth && _kabschCamCv.Count >= 6) ? ComputeRobustForegroundDepthZ(_kabschCamCv) : float.NaN;
             LastBlobDepthZ = blobDepthZ;
 
+            Pose cad = Pose.identity;
+            bool matched = false;
+            float score = 2f;
+            if (Guarded && resolveOrientation && _orientation != null && useBlobFilter)
+            {
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                matched = _orientation.Match(leftView, LatestSegMask, xStart,yStart,xEnd,yEnd,
+                    hasPrior, priorUnityPos, priorUnityRot,out cad,out score,out bool panel);
+                LastAtlasMs = (float)((System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency);
+                LastAtlasCost = score;
+                if (panel) return false;
+                // Require independent support from image shape and foreground segmentation.
+                // A high quality CAD fit avoids twelve expensive 6-DoF initializations.
+                bool distinctive = score < .135f && _pnpModel.Count >= 80 &&
+                    (!hasPrior || Quaternion.Angle(priorUnityRot, cad.rotation) < 55f);
+                bool supported = hasPrior && _pnpModel.Count >= 100 && _kabschCamCv.Count >= 32 &&
+                    Mathf.Abs(blobDepthZ + .015f - priorUnityPos.z) < .045f &&
+                    Vector3.Distance(cad.position, priorUnityPos) < .045f &&
+                    Quaternion.Angle(priorUnityRot, cad.rotation) < 36f;
+                if (matched && (distinctive || supported))
+                {
+                    AdjustAtlasRange(ref cad, blobDepthZ);
+                    if (distinctive || LastDepthUsedForZ)
+                    {
+                        LastDirect = LastAtlasUsed = true;
+                        LastCandidateZ = cad.position.z;
+                        unityCamPos = cad.position;
+                        unityCamRot = cad.rotation;
+                        return true;
+                    }
+                }
+            }
+
             // 4. Generate candidate initial seeds in OpenCV camera frame (R_cv, t_cv) and refine!
             Quaternion bestR = Quaternion.identity;
             Vector3 bestT = new Vector3(0f, 0f, 0.38f);
@@ -576,12 +622,23 @@ namespace SpatialDemo.Runtime
 
             LastCandidateZ = bestT.z;
             LastInliers = bestInliers;
-            if (bestInliers < minInl || bestT.z < minZ || bestT.z > maxZ || bestMedErr > maxErrPx)
-                return false;
-
-            CvToUnityPose(bestR, bestT, out unityCamPos, out unityCamRot);
+            bool valid = bestInliers >= minInl && bestT.z >= minZ && bestT.z <= maxZ && bestMedErr <= maxErrPx;
+            if (valid) CvToUnityPose(bestR, bestT, out unityCamPos, out unityCamRot);
+            if (matched && (valid || (score < .18f && _pnpModel.Count>=80)) &&
+                (!hasPrior || score < .125f || Quaternion.Angle(cad.rotation, priorUnityRot) < 55f))
+            {
+                LastAtlasUsed = true;
+                LastRecovered = !valid;
+                unityCamRot = cad.rotation;
+                if (!valid)
+                {
+                    AdjustAtlasRange(ref cad, blobDepthZ);
+                    unityCamPos = cad.position;
+                    LastCandidateZ = unityCamPos.z;
+                }
+            }
             inliers = bestInliers;
-            return true;
+            return valid || LastRecovered;
         }
 
         /// <summary>
@@ -703,6 +760,25 @@ namespace SpatialDemo.Runtime
             }
             inliers = cnt;
             medianErrPx = validCnt > 0 ? (errSum / validCnt) : 99f;
+        }
+
+        // Front quantile measures the shell, whereas the atlas origin is inside it.
+        // Bound the correction by the projected half extents and reject wall / hand depth.
+        private void AdjustAtlasRange(ref Pose cad, float surface)
+        {
+            float z = cad.position.z;
+            if (!TrackingPolicy.PlausibleDepth(surface, z) || _kabschCamCv.Count < 24) return;
+            int support = 0;
+            for (int i=0;i<_kabschCamCv.Count;i++)
+                if (Mathf.Abs(_kabschCamCv[i].z-surface)<.034f) support++;
+            if (support < _kabschCamCv.Count*.55f) return;
+            var localView=Quaternion.Inverse(cad.rotation)*cad.position.normalized;
+            float offset=.011f*Mathf.Abs(localView.z)+.016f*Mathf.Abs(localView.x)+.024f*Mathf.Abs(localView.y);
+            float corrected=surface+offset;
+            if (Mathf.Abs(corrected-z)>Mathf.Min(.068f,z*.18f)) return;
+            LastDepthUsedForZ=true;
+            LastDepthZResidualMm=1000*Mathf.Abs(corrected-z);
+            cad.position*=Mathf.Lerp(z,corrected,.75f)/z;
         }
 
         private float Reprojection(Quaternion rot, Vector3 tr, float fx, float fy, float cx, float cy)
