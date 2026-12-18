@@ -28,7 +28,7 @@ namespace SpatialDemo.Editor
     ///   - Streamlined 5-Key Bottom VisionOS Dock + Top Dynamic Island + Collapsible Pinch-Draggable Inspector + SpatialML Depth Lab + 3D Part Callout
     ///   - Articulated Editor-only 3D Left & Right Bare Human Hands for real-feel 6-Act flow showcase video (auto-hidden on headset!)
     /// </summary>
-    public static class SpatialDemoBuilder
+    public static partial class SpatialDemoBuilder
     {
         private const string ScenePath   = "Assets/SpatialDemo/Scenes/SpatialTestDemo.unity";
         private const string FontTtfPath = "Assets/WeekendDemo/Fonts/DengXian_Temp.ttf";
@@ -66,7 +66,7 @@ namespace SpatialDemo.Editor
             if (asmCount == 0) throw new InvalidOperationException("Android spatial player script compilation returned 0 assemblies!");
         }
 
-        [MenuItem("HoloSight Spatial/3. Build PICO Spatial APK -> E:/XRayBench_Deliverables/HoloSight_SpatialWeekendDemo.apk")]
+        [MenuItem("HoloSight Spatial/3. Run Automated Tests")]
         public static void RunV5AutomatedTests()
         {
             int pass = 0, fail = 0;
@@ -169,16 +169,38 @@ namespace SpatialDemo.Editor
                 ctrl != null && ctrl.inspectorTabPartsBg != null && ctrl.inspectorTabLibraryBg != null &&
                 ctrl.inspectorPartsPage != null && ctrl.inspectorLibraryPage != null &&
                 ctrl.libraryHologramBtnBg != null && ctrl.hologramPedestalRoot != null);
-            Check("V5.8 Top Island Lock/Rebuild/Exit + Left-Pinned Opacity Slider wired",
+            Check("Header calibration, rebuild, exit and opacity control",
                 ctrl != null && ctrl.topLockFollowBtnBg != null && ctrl.topLockFollowBtnBg.GetComponent<BoxCollider>() != null &&
                 ctrl.topRebuildBtnBg != null && ctrl.topRebuildBtnBg.GetComponent<BoxCollider>() != null &&
                 ctrl.topExitBtnBg != null && ctrl.topExitBtnBg.GetComponent<BoxCollider>() != null &&
                 ctrl.opacityFillRect != null && ctrl.opacityFillRect.pivot.x < 0.01f);
 
+            var ui=ctrl.bench;
+            Check("Asset selection gates and physical / practice choices",ui?.library && ui.deviceCard &&
+                ui.start && ui.preview && ui.assistChoice && ui.inspectChoice && ui.home &&
+                ui.deviceCard.GetComponent<BoxCollider>() && ui.deviceCard.transform.Find("Selected"));
+            Check("Rear shell guide with independent markers",ui?.anchors?.Length==4 &&
+                ui.targets.Length==4 && ui.locations.Length==4 && ui.confirm && ui.reset &&
+                ui.locations.All(x=>x && x.GetComponent<BoxCollider>()) &&
+                ui.targets.All(x=>x && x.Find("Arrow")!=null));
+            if (ui?.anchors!=null)
+            {
+                var prop = ctrl.editorSimulatedPhysicalProp;
+                var heads = prop.GetComponentsInChildren<MeshFilter>(true);
+                bool aligned = true;
+                foreach(var a in ui.anchors)
+                {
+                    var head = heads.Single(x=>x.name.Replace(" ","")==a.name);
+                    var p = prop.InverseTransformPoint(head.transform.TransformPoint(head.sharedMesh.bounds.center));
+                    aligned &= Vector2.Distance((Vector2)a.localPosition,(Vector2)p)<.00005f;
+                }
+                Check("Guide matches the four rear CAD fasteners",aligned);
+            }
             Debug.Log($"[V5-TEST SUMMARY] PASS={pass} FAIL={fail}");
             if (fail > 0) throw new InvalidOperationException($"V5 Automated Tests failed: {fail} failures!");
         }
 
+        [MenuItem("HoloSight Spatial/4. Build PICO Spatial APK")]
         public static void BuildSpatialAndroidApk()
         {
             EnsurePicoSpatialModeConfig();
@@ -223,7 +245,8 @@ namespace SpatialDemo.Editor
                     ctrl.headFocusReticleRing,
                     ctrl.trackingBracketCage,
                     ctrl.hologramPedestalRoot,
-                    ctrl.calibrationOrbRoot,
+                    ctrl.calibrationOrbRoot, ctrl.topIslandRoot, ctrl.bottomDockRoot,
+                    ctrl.bench?.library, ctrl.bench?.guide, ctrl.bench?.points, ctrl.bench?.shell,
                     ctrl.specimenManager != null ? ctrl.specimenManager.specimensContainerRoot : null,
                     ctrl.gestureController != null ? ctrl.gestureController.gestureChargeRing : null
                 };
@@ -245,7 +268,10 @@ namespace SpatialDemo.Editor
                 EditorSceneManager.SaveScene(opened);
             }
 
-            string outPath = @"E:\XRayBench_Deliverables\HoloSight_SpatialWeekendDemo.apk";
+            string outPath = Environment.GetEnvironmentVariable("HOLOSIGHT_APK_PATH");
+            if (string.IsNullOrWhiteSpace(outPath))
+                outPath = @"E:\XRayBench_Deliverables\HoloSight_SpatialWeekendDemo.apk";
+            outPath = Path.GetFullPath(outPath);
             Directory.CreateDirectory(Path.GetDirectoryName(outPath));
             var opts = new BuildPlayerOptions
             {
@@ -271,6 +297,7 @@ namespace SpatialDemo.Editor
             Debug.Log($"[SpatialDemoBuilder] Spatial APK Build SUCCEEDED: {outPath} ({rep.summary.totalSize / (1024f * 1024f):F1} MB)");
         }
 
+        [MenuItem("HoloSight Spatial/5. Rebuild Scene, Test, Build and Freeze GPU Export")]
         public static void RebuildTestBuildGpuAndFreeze()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
@@ -473,7 +500,7 @@ namespace SpatialDemo.Editor
             return dst;
         }
 
-        [MenuItem("HoloSight Spatial/1. Build V2 VisionOS SpatialTestDemo Scene")]
+        [MenuItem("HoloSight Spatial/1. Build HoloSight Spatial Scene")]
         public static void BuildSpatialTestScene()
         {
             Directory.CreateDirectory(Path.GetFullPath(MatDir));
@@ -583,8 +610,9 @@ namespace SpatialDemo.Editor
             // 5. SPATIAL RETICLE, SCAN LASER BEAM & TRACKING CAGE
             BuildReticleScanAndCage(sysRoot.transform, ctrl);
 
-            // 6. V2 VISIONOS FROSTED-GLASS SPATIAL UI + 3D FLOATING PART CALLOUT!
-            BuildVisionOsSpatialUI(sysRoot.transform, cam, ctrl, cjkFont, glass);
+            // Spatial workbench, library, model-local guide and callouts.
+            BuildSpatialAccessories(sysRoot.transform, cam, ctrl, cjkFont, glass);
+            BuildWorkbench(ctrl,cjkFont,glass);
 
             // 7. V5 PRE-BUILT 3D PULL-OUT PART SPECIMENS + TETHER + MAGNETIC SNAP HALO + GESTURE CHARGE RING!
             BuildDetachedPartSpecimens(sysRoot.transform, ctrl, cam, cjkFont, glass);
@@ -593,7 +621,7 @@ namespace SpatialDemo.Editor
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
-            Debug.Log("[SpatialDemoBuilder] Built V2 VisionOS SpatialTestDemo.unity COMPLETE!");
+            Debug.Log("[SpatialDemoBuilder] Built HoloSight workbench scene.");
         }
 
         private static void MakeStudioLight(string name, Color col, float intensity, Quaternion rot)
@@ -1069,102 +1097,14 @@ namespace SpatialDemo.Editor
             ctrl.trackingBracketCage = cage.transform;
         }
 
-        private static void BuildVisionOsSpatialUI(Transform parent, Camera cam, SpatialWeekendController ctrl, TMP_FontAsset font, SpatialGlassSpriteGen.GlassSpriteSet g)
+        private static void BuildSpatialAccessories(Transform parent, Camera cam, SpatialWeekendController ctrl, TMP_FontAsset font, SpatialGlassSpriteGen.GlassSpriteSet g)
         {
-            Quaternion camRot = cam.transform.rotation;
-            Vector3 camUp = cam.transform.up;
-
             // Dedicated Stage Root so on REAL PICO Space Pro (Unconstrained Stage Space, y=0 is floor!) all panels auto-anchor cleanly to HMD eye level!
             GameObject uiStage = new GameObject("SD_SpatialUiStageRoot");
             uiStage.transform.SetParent(parent, false);
             uiStage.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
             ctrl.uiStageRoot = uiStage.transform;
 
-            // Shared Apple VisionOS / PICO OS 6 Smoked Obsidian Glass Palette (Linear-tuned rich dark glass on PICO Spatial Engine!)
-            Color glassSmoked  = new Color(0.032f, 0.042f, 0.064f, 0.88f);
-            Color glassDark    = new Color(0.026f, 0.034f, 0.054f, 0.90f);
-            Color rimPearl     = new Color(1.00f, 1.00f, 1.00f, 0.30f);
-            Color dividerCol   = new Color(1.00f, 1.00f, 1.00f, 0.10f);
-            Color labelMuted   = new Color(0.84f, 0.89f, 0.96f, 0.68f);
-
-            // =========================================================================
-            // 1. TOP DYNAMIC ISLAND (2x Retina 1080x72, Status + Spatial Lock/Follow + Destroy/Rebuild + Exit!)
-            // =========================================================================
-            GameObject topRoot = new GameObject("SD_TopDynamicIsland");
-            topRoot.transform.SetParent(uiStage.transform, false);
-            topRoot.transform.localPosition = new Vector3(0f, 0.184f, -0.015f);
-            topRoot.transform.localRotation = camRot;
-            ctrl.topIslandRoot = topRoot.transform;
-
-            Canvas tc = CreateWorldCanvas("TopIslandCanvas", topRoot.transform, 1080f, 72f, 0.000176f);
-            MakeVisionGlassPanel(tc.transform, new Vector2(1080f, 72f), glassSmoked, rimPearl,
-                g.cardShadow, g.dockPillBody, g.dockPillRim, ppuMult: 58f / 36f, out ctrl.topIslandRim);
-            ctrl.topStatusDot = MakeSpriteRect("Dot", tc.transform, new Vector2(-496f, 0f), new Vector2(18f, 18f),
-                new Color(0.20f, 0.92f, 0.64f, 1f), g.knobCircle, false, -3f);
-            ctrl.topStatusLineText = MakeTxt("StatusTxt", tc.transform, new Vector2(-194f, 0f), new Vector2(556f, 46f),
-                "已锁定白色 Joy-Con R  ·  ONNX+深度Z (15ms)", 21.0f, Color.white, TextAlignmentOptions.MidlineLeft, font, true, -3f);
-            ctrl.topStatusLineText.overflowMode = TextOverflowModes.Ellipsis;
-
-            ctrl.topLockFollowBtnBg = MakeGlassButton("LockFollowBtn", tc.transform, new Vector2(186f, 0f), new Vector2(148f, 48f),
-                new Color(0.10f, 0.48f, 0.72f, 0.56f), g.pillSmBody, out ctrl.topLockFollowBtnRim, g.pillSmRim, ppuMult: 26f / 24f);
-            var lockCol = ctrl.topLockFollowBtnBg.GetComponent<BoxCollider>();
-            if (lockCol != null) lockCol.size = new Vector3(154f, 62f, 28f);
-            if (ctrl.topLockFollowBtnRim != null) ctrl.topLockFollowBtnRim.color = new Color(0.46f, 0.92f, 1.00f, 0.82f);
-            ctrl.topLockFollowBtnLabel = MakeTxt("LockFollowLbl", ctrl.topLockFollowBtnBg.transform, Vector2.zero, new Vector2(138f, 34f),
-                "● 校准归零", 19.0f, Color.white, TextAlignmentOptions.Center, font, true, -2f);
-
-            ctrl.topRebuildBtnBg = MakeGlassButton("RebuildBtn", tc.transform, new Vector2(336f, 0f), new Vector2(128f, 48f),
-                new Color(0.12f, 0.48f, 0.72f, 0.42f), g.pillSmBody, out ctrl.topRebuildBtnRim, g.pillSmRim, ppuMult: 26f / 24f);
-            var rebuildCol = ctrl.topRebuildBtnBg.GetComponent<BoxCollider>();
-            if (rebuildCol != null) rebuildCol.size = new Vector3(132f, 62f, 28f);
-            if (ctrl.topRebuildBtnRim != null) ctrl.topRebuildBtnRim.color = new Color(0.40f, 0.90f, 1.00f, 0.62f);
-            MakeTxt("RebuildLbl", ctrl.topRebuildBtnBg.transform, Vector2.zero, new Vector2(118f, 34f),
-                "销毁重建", 19.5f, new Color(0.90f, 0.98f, 1f), TextAlignmentOptions.Center, font, true, -2f);
-
-            ctrl.topExitBtnBg = MakeGlassButton("ExitBtn", tc.transform, new Vector2(464f, 0f), new Vector2(104f, 48f),
-                new Color(0.76f, 0.18f, 0.18f, 0.56f), g.pillSmBody, out ctrl.topExitBtnRim, g.pillSmRim, ppuMult: 26f / 24f);
-            var exitCol = ctrl.topExitBtnBg.GetComponent<BoxCollider>();
-            if (exitCol != null) exitCol.size = new Vector3(110f, 62f, 28f);
-            if (ctrl.topExitBtnRim != null) ctrl.topExitBtnRim.color = new Color(1.00f, 0.50f, 0.46f, 0.72f);
-            MakeTxt("ExitLbl", ctrl.topExitBtnBg.transform, Vector2.zero, new Vector2(96f, 34f),
-                "× 退出", 19.5f, Color.white, TextAlignmentOptions.Center, font, true, -2f);
-
-            // =========================================================================
-            // 2. BOTTOM 5-KEY VISIONOS DOCK (2x Retina 1140x112, Exact Semicircle Caps!)
-            // =========================================================================
-            GameObject dockRoot = new GameObject("SD_BottomVisionDock");
-            dockRoot.transform.SetParent(uiStage.transform, false);
-            dockRoot.transform.localPosition = new Vector3(0f, 0.022f, -0.146f);
-            dockRoot.transform.localRotation = camRot;
-            ctrl.bottomDockRoot = dockRoot.transform;
-
-            Canvas bc = CreateWorldCanvas("DockCanvas", dockRoot.transform, 1140f, 112f, 0.000162f);
-            MakeVisionGlassPanel(bc.transform, new Vector2(1140f, 112f), glassSmoked, rimPearl,
-                g.cardShadow, g.dockPillBody, g.dockPillRim, ppuMult: 58f / 56f, out _);
-
-            string[] dTitle = { "透视模式", "高危排线", "剥层检视", "参数面板", "深度实测" };
-            string[] dSub   = { "头瞄焦点", "安全保护", "全层显示", "精简隐藏", "SpatialML" };
-            ctrl.dockBtnBgs    = new Image[5];
-            ctrl.dockBtnRims   = new Image[5];
-            ctrl.dockBtnTitles = new TextMeshProUGUI[5];
-            ctrl.dockBtnSubs   = new TextMeshProUGUI[5];
-
-            for (int i = 0; i < 5; i++)
-            {
-                float x = -444f + i * 222f;
-                Image bg = MakeGlassButton($"Dock_{i}", bc.transform, new Vector2(x, 0f), new Vector2(212f, 88f),
-                    new Color(1f, 1f, 1f, 0.04f), g.dockPillBody, out Image rim, g.dockPillRim, ppuMult: 58f / 44f);
-                var dockCol = bg.GetComponent<BoxCollider>();
-                if (dockCol != null) dockCol.size = new Vector3(216f, 106f, 28f);
-                ctrl.dockBtnBgs[i]  = bg;
-                ctrl.dockBtnRims[i] = rim;
-                ctrl.dockBtnTitles[i] = MakeTxt($"DT_{i}", bg.transform, new Vector2(0f, 14f),  new Vector2(194f, 36f), dTitle[i], 24.5f, Color.white, TextAlignmentOptions.Center, font, true, -0.8f);
-                ctrl.dockBtnSubs[i]   = MakeTxt($"DS_{i}", bg.transform, new Vector2(0f, -17f), new Vector2(194f, 28f), dSub[i],   18.5f, new Color(1f, 1f, 1f, 0.58f), TextAlignmentOptions.Center, font, false, -0.8f);
-            }
-
-            // =========================================================================
-            // 2.5 UNIFIED 3D SPATIAL CALIBRATION ORB (Drag to shift ALL UI + Scanned Joy-Con together!)
-            // =========================================================================
             GameObject calibOrb = new GameObject("SD_CalibrationOrb");
             calibOrb.transform.SetParent(uiStage.transform, false);
             calibOrb.transform.localPosition = new Vector3(0f, -0.056f, -0.118f);
@@ -1212,167 +1152,6 @@ namespace SpatialDemo.Editor
             ctrl.calibrationOrbHaloRing = orbRing.transform;
 
             // =========================================================================
-            // 3. RIGHT FROSTED-GLASS INSPECTOR & MODEL LIBRARY CARD (2x Retina 560x648)
-            // =========================================================================
-            GameObject inspRoot = new GameObject("SD_InspectorCard");
-            inspRoot.transform.SetParent(uiStage.transform, false);
-            inspRoot.transform.localPosition = new Vector3(0.156f, 0.098f, -0.024f);
-            inspRoot.transform.localRotation = Quaternion.AngleAxis(-8f, camUp) * camRot;
-            ctrl.inspectorCardRoot = inspRoot.transform;
-
-            Canvas ic = CreateWorldCanvas("InspectorCanvas", inspRoot.transform, 560f, 648f, 0.000168f);
-            MakeVisionGlassPanel(ic.transform, new Vector2(560f, 648f), glassSmoked, rimPearl,
-                g.cardShadow, g.cardBody, g.cardRim, ppuMult: 1.0f, out ctrl.inspectorRim);
-
-            // Top sleek VisionOS pill grab bar (barBody R=7, exact semicircle ends, ZERO stretch!)
-            Image grab = MakeSpriteRect("GrabHandle", ic.transform, new Vector2(0f, 296f), new Vector2(164f, 12f),
-                new Color(1f, 1f, 1f, 0.44f), g.barBody, true, -4f, ppuMult: 9f / 6f);
-            var grabCol = grab.gameObject.AddComponent<BoxCollider>();
-            grabCol.size = new Vector3(460f, 56f, 24f);
-            ctrl.inspectorGrabCollider = grabCol;
-
-            // Header row
-            ctrl.inspectorTitleText = MakeTxt("Title", ic.transform, new Vector2(-120f, 250f), new Vector2(256f, 44f), "透视与零件", 28.5f, Color.white, TextAlignmentOptions.MidlineLeft, font, true, -4f);
-            ctrl.inspectorPinBg = MakeGlassButton("PinBtn", ic.transform, new Vector2(162f, 250f), new Vector2(168f, 44f),
-                new Color(1f, 1f, 1f, 0.10f), g.pillSmBody, out _, g.pillSmRim, ppuMult: 26f / 22f);
-            ctrl.inspectorPinLabel = MakeTxt("PinLbl", ctrl.inspectorPinBg.transform, Vector2.zero, new Vector2(154f, 34f), "● 可随手拖", 20.0f, new Color(0.92f, 0.96f, 1f), TextAlignmentOptions.Center, font, true, -2f);
-
-            // VisionOS Segmented Tab Switcher: [ 零件拆解 ] | [ 识别模型库 ]
-            Image tabTray = MakeSpriteRect("TabTray", ic.transform, new Vector2(0f, 192f), new Vector2(496f, 50f),
-                new Color(0.02f, 0.03f, 0.06f, 0.58f), g.pillSmBody, true, -3f, ppuMult: 26f / 25f);
-            MakeSpriteRect("TabTrayRim", tabTray.transform, Vector2.zero, new Vector2(496f, 50f),
-                new Color(1f, 1f, 1f, 0.12f), g.pillSmRim, true, -0.5f, ppuMult: 26f / 25f);
-
-            ctrl.inspectorTabPartsBg = MakeGlassButton("TabPartsBtn", ic.transform, new Vector2(-122f, 192f), new Vector2(244f, 40f),
-                new Color(0.16f, 0.56f, 0.78f, 0.94f), g.pillSmBody, out ctrl.inspectorTabPartsRim, g.pillSmRim, ppuMult: 26f / 20f);
-            MakeTxt("TabPartsLbl", ctrl.inspectorTabPartsBg.transform, Vector2.zero, new Vector2(220f, 32f), "零件拆解", 20.5f, Color.white, TextAlignmentOptions.Center, font, true, -2f);
-
-            ctrl.inspectorTabLibraryBg = MakeGlassButton("TabLibraryBtn", ic.transform, new Vector2(122f, 192f), new Vector2(244f, 40f),
-                new Color(0f, 0f, 0f, 0f), g.pillSmBody, out ctrl.inspectorTabLibraryRim, g.pillSmRim, ppuMult: 26f / 20f);
-            MakeTxt("TabLibraryLbl", ctrl.inspectorTabLibraryBg.transform, Vector2.zero, new Vector2(220f, 32f), "识别模型库", 20.5f, Color.white, TextAlignmentOptions.Center, font, true, -2f);
-
-            MakeDivider(ic.transform, new Vector2(0f, 154f), 496f, new Color(1f, 1f, 1f, 0.14f), g.solidWhite);
-
-            // ---- PAGE 0: PARTS & X-RAY CONTROLS ----
-            GameObject partsPageGo = new GameObject("InspectorPartsPage", typeof(RectTransform));
-            partsPageGo.transform.SetParent(ic.transform, false);
-            var partsRt = partsPageGo.GetComponent<RectTransform>();
-            partsRt.sizeDelta = new Vector2(560f, 460f);
-            partsRt.anchoredPosition = Vector2.zero;
-            ctrl.inspectorPartsPage = partsPageGo.transform;
-
-            MakeTxt("S1Lbl", partsPageGo.transform, new Vector2(-120f, 120f), new Vector2(256f, 32f), "透视融合度", 22.0f, labelMuted, TextAlignmentOptions.MidlineLeft, font, false, -4f);
-            ctrl.opacityValueLabel = MakeTxt("OpVal", partsPageGo.transform, new Vector2(176f, 120f), new Vector2(140f, 34f), "88%", 25.5f, Color.white, TextAlignmentOptions.MidlineRight, font, true, -4f);
-
-            ctrl.opacityMinusBtn = MakeGlassButton("OpMinus", partsPageGo.transform, new Vector2(-218f, 64f), new Vector2(48f, 48f),
-                new Color(1f, 1f, 1f, 0.10f), g.pillSmBody, out _, g.pillSmRim, ppuMult: 26f / 24f);
-            MakeTxt("MLbl", ctrl.opacityMinusBtn.transform, Vector2.zero, new Vector2(40f, 40f), "-", 32f, Color.white, TextAlignmentOptions.Center, font, true, -2f);
-            ctrl.opacityPlusBtn  = MakeGlassButton("OpPlus",  partsPageGo.transform, new Vector2( 218f, 64f), new Vector2(48f, 48f),
-                new Color(1f, 1f, 1f, 0.10f), g.pillSmBody, out _, g.pillSmRim, ppuMult: 26f / 24f);
-            MakeTxt("PLbl", ctrl.opacityPlusBtn.transform, Vector2.zero, new Vector2(40f, 40f), "+", 32f, Color.white, TextAlignmentOptions.Center, font, true, -2f);
-
-            Image track = MakeSpriteRect("OpTrack", partsPageGo.transform, new Vector2(0f, 64f), new Vector2(348f, 14f),
-                new Color(1f, 1f, 1f, 0.14f), g.barBody, true, -4f, ppuMult: 9f / 7f);
-            var trackCol = track.gameObject.AddComponent<BoxCollider>();
-            trackCol.size = new Vector3(376f, 64f, 28f);
-            ctrl.opacitySliderTrackCollider = trackCol;
-            // Full-width left-pinned bar (pivot x=0 at -174) so runtime localScale.x grows/shrinks cleanly in PICO SpatialEngine!
-            Image fill  = MakeSpriteRect("OpFill",  track.transform, new Vector2(-174f, 0f), new Vector2(348f, 14f),
-                new Color(0.32f, 0.84f, 1.00f, 0.96f), g.barBody, true, -1f, ppuMult: 9f / 7f);
-            fill.rectTransform.pivot = new Vector2(0f, 0.5f);
-            fill.rectTransform.anchoredPosition = new Vector2(-174f, 0f);
-            fill.raycastTarget = false;
-            Image knob  = MakeSpriteRect("OpKnob",  track.transform, new Vector2(126f, 0f), new Vector2(38f, 38f),
-                Color.white, g.knobCircle, false, -2f);
-            knob.raycastTarget = false;
-            ctrl.opacityFillRect = fill.rectTransform;
-            ctrl.opacityKnobRect = knob.rectTransform;
-
-            MakeDivider(partsPageGo.transform, new Vector2(0f, 18f), 496f, new Color(1f, 1f, 1f, 0.14f), g.solidWhite);
-
-            // Section 2: 2x2 Core Part Focus & 3D Pull-Out Grid
-            MakeTxt("S2Lbl", partsPageGo.transform, new Vector2(0f, -18f), new Vector2(496f, 32f), "重点零件 · 轻点聚焦 / 捏住拖出 3D", 20.5f, labelMuted, TextAlignmentOptions.MidlineLeft, font, false, -4f);
-            string[] pNames = { "SL/SR 排线", "525mAh 电池", "HAC 主板", "6HLa 摇杆" };
-            Color[]  pDots  = { new Color(1.00f, 0.52f, 0.16f), new Color(0.34f, 0.68f, 1.00f), new Color(0.16f, 0.88f, 0.58f), new Color(0.68f, 0.88f, 1.00f) };
-            ctrl.focusPartBtnBgs    = new Image[4];
-            ctrl.focusPartBtnRims   = new Image[4];
-            ctrl.focusPartBadgeBgs  = new Image[4];
-            ctrl.focusPartBadgeTexts = new TextMeshProUGUI[4];
-            for (int i = 0; i < 4; i++)
-            {
-                float px = (i % 2 == 0) ? -128f : 128f;
-                float py = -78f - (i / 2) * 84f;
-                Image b = MakeGlassButton($"Part_{i}", partsPageGo.transform, new Vector2(px, py), new Vector2(240f, 68f),
-                    new Color(1f, 1f, 1f, 0.07f), g.chipBody, out Image rim, g.chipRim, ppuMult: 1.0f);
-                ctrl.focusPartBtnBgs[i]  = b;
-                ctrl.focusPartBtnRims[i] = rim;
-                MakeSpriteRect($"PDot_{i}", b.transform, new Vector2(-96f, 0f), new Vector2(15f, 15f), pDots[i], g.knobCircle, false, -2f);
-                MakeTxt($"PLbl_{i}", b.transform, new Vector2(-10f, 0f), new Vector2(142f, 38f), pNames[i], 20.5f, Color.white, TextAlignmentOptions.MidlineLeft, font, true, -2f);
-                Image badge3d = MakeSpriteRect($"P3D_{i}", b.transform, new Vector2(84f, 0f), new Vector2(54f, 28f),
-                    new Color(0.24f, 0.86f, 1.00f, 0.18f), g.pillSmBody, true, -2f, ppuMult: 26f / 14f);
-                var badgeTxt = MakeTxt($"P3DTxt_{i}", badge3d.transform, Vector2.zero, new Vector2(50f, 24f), "3D", 14.0f, new Color(0.72f, 0.96f, 1.00f, 1.0f), TextAlignmentOptions.Center, font, true, -1f);
-                ctrl.focusPartBadgeBgs[i]   = badge3d;
-                ctrl.focusPartBadgeTexts[i] = badgeTxt;
-            }
-
-            // Bottom sleek Destroy/Rebuild & HMD Recenter pill
-            ctrl.rescanBtnBg = MakeGlassButton("RescanBtn", partsPageGo.transform, new Vector2(0f, -254f), new Vector2(496f, 54f),
-                new Color(0.12f, 0.48f, 0.72f, 0.34f), g.pillSmBody, out _, g.pillSmRim, ppuMult: 26f / 27f);
-            MakeTxt("RescanLbl", ctrl.rescanBtnBg.transform, Vector2.zero, new Vector2(440f, 36f), "销毁当前模型 · 重新扫描重建", 21.5f, new Color(0.92f, 0.98f, 1f), TextAlignmentOptions.Center, font, true, -2f);
-
-            // ---- PAGE 1: RECOGNITION MODEL LIBRARY (1 Built-in HAC-016 + 2 Honest Extension Slots) ----
-            GameObject libPageGo = new GameObject("InspectorLibraryPage", typeof(RectTransform));
-            libPageGo.transform.SetParent(ic.transform, false);
-            var libRt = libPageGo.GetComponent<RectTransform>();
-            libRt.sizeDelta = new Vector2(560f, 460f);
-            libRt.anchoredPosition = Vector2.zero;
-            ctrl.inspectorLibraryPage = libPageGo.transform;
-
-            MakeTxt("LibSummary", libPageGo.transform, new Vector2(0f, 126f), new Vector2(496f, 30f), "已装载识别模型：1 款 · 支持 CAD + ONNX 扩展", 19.0f, labelMuted, TextAlignmentOptions.MidlineLeft, font, false, -4f);
-
-            // Active Built-in Model Card: Nintendo Switch Joy-Con (R) · HAC-016
-            Image heroCard = MakeSpriteRect("LibHeroCard", libPageGo.transform, new Vector2(0f, 10f), new Vector2(496f, 184f),
-                new Color(0.06f, 0.18f, 0.24f, 0.72f), g.chipBody, true, -3f, ppuMult: 1.0f);
-            MakeSpriteRect("LibHeroRim", heroCard.transform, Vector2.zero, new Vector2(496f, 184f),
-                new Color(0.24f, 0.88f, 0.76f, 0.72f), g.chipRim, true, -0.5f, ppuMult: 1.0f);
-
-            MakeTxt("LibHeroTitle", heroCard.transform, new Vector2(-56f, 60f), new Vector2(348f, 36f), "Switch Joy-Con (R) · HAC-016", 22.0f, Color.white, TextAlignmentOptions.MidlineLeft, font, true, -2f);
-            Image readyPill = MakeSpriteRect("LibReadyPill", heroCard.transform, new Vector2(174f, 60f), new Vector2(114f, 32f),
-                new Color(0.14f, 0.80f, 0.54f, 0.26f), g.pillSmBody, true, -2f, ppuMult: 26f / 16f);
-            MakeTxt("LibReadyLbl", readyPill.transform, Vector2.zero, new Vector2(106f, 26f), "● 已就绪", 16.5f, new Color(0.56f, 1.00f, 0.80f, 1f), TextAlignmentOptions.Center, font, true, -1f);
-
-            MakeTxt("LibHeroSpec1", heroCard.transform, new Vector2(0f, 18f), new Vector2(456f, 30f), "77 个工业级 CAD 零件 · 7 层爆炸拆解", 18.5f, new Color(0.88f, 0.96f, 1f, 0.92f), TextAlignmentOptions.MidlineLeft, font, false, -2f);
-            MakeTxt("LibHeroSpec2", heroCard.transform, new Vector2(0f, -12f), new Vector2(456f, 28f), "端侧 ONNX 4.3MB · SpatialML 深度融合", 17.0f, new Color(0.74f, 0.84f, 0.94f, 0.82f), TextAlignmentOptions.MidlineLeft, font, false, -2f);
-
-            Image statePill = MakeSpriteRect("LibStatePill", heroCard.transform, new Vector2(-116f, -56f), new Vector2(224f, 42f),
-                new Color(0.02f, 0.05f, 0.08f, 0.56f), g.pillSmBody, true, -2f, ppuMult: 26f / 21f);
-            ctrl.libraryModelStateLabel = MakeTxt("LibStateLbl", statePill.transform, Vector2.zero, new Vector2(210f, 30f), "◇ 演练标本展示中", 17.5f, new Color(0.42f, 0.92f, 1.00f, 1f), TextAlignmentOptions.Center, font, true, -1f);
-
-            ctrl.libraryHologramBtnBg = MakeGlassButton("LibHoloToggleBtn", heroCard.transform, new Vector2(118f, -56f), new Vector2(220f, 42f),
-                new Color(0.14f, 0.56f, 0.78f, 0.38f), g.pillSmBody, out _, g.pillSmRim, ppuMult: 26f / 21f);
-            ctrl.libraryHologramBtnLabel = MakeTxt("LibHoloToggleLbl", ctrl.libraryHologramBtnBg.transform, Vector2.zero, new Vector2(204f, 30f), "演练标本：开启", 18.0f, new Color(0.86f, 0.98f, 1.00f, 1f), TextAlignmentOptions.Center, font, true, -1f);
-
-            // Honest Coming-Soon Extension Slot 1
-            ctrl.librarySlotComingSoon1Bg = MakeGlassButton("LibSlotSoon1", libPageGo.transform, new Vector2(0f, -128f), new Vector2(496f, 68f),
-                new Color(1f, 1f, 1f, 0.045f), g.chipBody, out _, g.chipRim, ppuMult: 1.0f);
-            MakeTxt("LibS1Title", ctrl.librarySlotComingSoon1Bg.transform, new Vector2(-62f, 12f), new Vector2(336f, 30f), "Switch Joy-Con (L) · HAC-015", 19.0f, new Color(0.82f, 0.87f, 0.94f, 0.78f), TextAlignmentOptions.MidlineLeft, font, true, -2f);
-            MakeTxt("LibS1Sub", ctrl.librarySlotComingSoon1Bg.transform, new Vector2(-62f, -14f), new Vector2(336f, 24f), "待录入 74 零件 CAD 与 ONNX 权重", 15.5f, new Color(0.72f, 0.78f, 0.86f, 0.56f), TextAlignmentOptions.MidlineLeft, font, false, -2f);
-            Image soonBadge1 = MakeSpriteRect("LibS1Badge", ctrl.librarySlotComingSoon1Bg.transform, new Vector2(174f, 0f), new Vector2(106f, 30f),
-                new Color(1f, 1f, 1f, 0.08f), g.pillSmBody, true, -2f, ppuMult: 26f / 15f);
-            MakeTxt("LibS1BadgeLbl", soonBadge1.transform, Vector2.zero, new Vector2(96f, 24f), "即将支持", 15.0f, new Color(0.80f, 0.85f, 0.92f, 0.72f), TextAlignmentOptions.Center, font, false, -1f);
-
-            // Honest Coming-Soon Extension Slot 2
-            ctrl.librarySlotComingSoon2Bg = MakeGlassButton("LibSlotSoon2", libPageGo.transform, new Vector2(0f, -210f), new Vector2(496f, 68f),
-                new Color(1f, 1f, 1f, 0.045f), g.chipBody, out _, g.chipRim, ppuMult: 1.0f);
-            MakeTxt("LibS2Title", ctrl.librarySlotComingSoon2Bg.transform, new Vector2(-62f, 12f), new Vector2(336f, 30f), "自定义精密硬件模型包", 19.0f, new Color(0.82f, 0.87f, 0.94f, 0.78f), TextAlignmentOptions.MidlineLeft, font, true, -2f);
-            MakeTxt("LibS2Sub", ctrl.librarySlotComingSoon2Bg.transform, new Vector2(-62f, -14f), new Vector2(336f, 24f), "支持导入分层 GLB 模型与 ONNX 识别模型", 15.5f, new Color(0.72f, 0.78f, 0.86f, 0.56f), TextAlignmentOptions.MidlineLeft, font, false, -2f);
-            Image soonBadge2 = MakeSpriteRect("LibS2Badge", ctrl.librarySlotComingSoon2Bg.transform, new Vector2(174f, 0f), new Vector2(106f, 30f),
-                new Color(1f, 1f, 1f, 0.08f), g.pillSmBody, true, -2f, ppuMult: 26f / 15f);
-            MakeTxt("LibS2BadgeLbl", soonBadge2.transform, Vector2.zero, new Vector2(96f, 24f), "敬请期待", 15.0f, new Color(0.80f, 0.85f, 0.92f, 0.72f), TextAlignmentOptions.Center, font, false, -1f);
-
-            inspRoot.SetActive(false);
-
-            // =========================================================================
             // 3B. HONEST DIGITAL TWIN HOLOGRAM PEDESTAL & FLOATING BADGE (Hidden on real lock!)
             // =========================================================================
             GameObject pedRoot = new GameObject("SD_HologramPedestalRoot");
@@ -1405,92 +1184,6 @@ namespace SpatialDemo.Editor
                 "◇ 数字孪生演练标本 · 未检测到实物", 18.0f, new Color(0.76f, 0.96f, 1.00f, 1f), TextAlignmentOptions.Center, font, true, -2f);
 
             pedRoot.SetActive(false);
-
-            // =========================================================================
-            // 4. LEFT SPATIALML DEPTH LAB HUD (2x Retina 648x688, Gentle +8 deg Yaw!)
-            // =========================================================================
-            GameObject diagRoot = new GameObject("SD_SpatialMlDiagnosticsHUD");
-            diagRoot.transform.SetParent(uiStage.transform, false);
-            diagRoot.transform.localPosition = new Vector3(-0.162f, 0.098f, -0.024f);
-            diagRoot.transform.localRotation = Quaternion.AngleAxis(8f, camUp) * camRot;
-            ctrl.depthDiagHudRoot = diagRoot.transform;
-
-            Canvas dc = CreateWorldCanvas("DiagCanvas", diagRoot.transform, 648f, 688f, 0.000168f);
-            MakeVisionGlassPanel(dc.transform, new Vector2(648f, 688f), glassDark, rimPearl,
-                g.cardShadow, g.cardBody, g.cardRim, ppuMult: 1.0f, out ctrl.diagRim);
-
-            // Top sleek VisionOS pill grab bar
-            Image diagGrab = MakeSpriteRect("DiagGrabHandle", dc.transform, new Vector2(0f, 316f), new Vector2(176f, 12f),
-                new Color(1f, 1f, 1f, 0.44f), g.barBody, true, -4f, ppuMult: 9f / 6f);
-            var diagGrabCol = diagGrab.gameObject.AddComponent<BoxCollider>();
-            diagGrabCol.size = new Vector3(520f, 56f, 24f);
-            ctrl.diagGrabCollider = diagGrabCol;
-
-            // Clean architectural header (NO garish purple bar!)
-            MakeTxt("DHdrTxt", dc.transform, new Vector2(-98f, 266f), new Vector2(388f, 44f), "SpatialML 深度实测", 29.0f, Color.white, TextAlignmentOptions.MidlineLeft, font, true, -4f);
-            Image liveBadge = MakeSpriteRect("LiveBadge", dc.transform, new Vector2(214f, 266f), new Vector2(154f, 42f),
-                new Color(0.16f, 0.84f, 0.58f, 0.16f), g.pillSmBody, true, -4f, ppuMult: 26f / 21f);
-            MakeSpriteRect("LiveDot", liveBadge.transform, new Vector2(-50f, 0f), new Vector2(14f, 14f), new Color(0.20f, 0.94f, 0.66f, 1f), g.knobCircle, false, -1f);
-            MakeTxt("LiveLbl", liveBadge.transform, new Vector2(12f, 0f), new Vector2(108f, 30f), "640×480", 20.0f, new Color(0.76f, 0.98f, 0.88f), TextAlignmentOptions.Center, font, true, -1f);
-
-            MakeDivider(dc.transform, new Vector2(0f, 228f), 584f, new Color(1f, 1f, 1f, 0.14f), g.solidWhite);
-
-            // Dual live sensor preview thumbnails with recessed precision bezels
-            MakeTxt("DepLbl", dc.transform, new Vector2(-150f, 196f), new Vector2(276f, 30f), "DepthOperator 伪彩", 20.5f, labelMuted, TextAlignmentOptions.Center, font, false, -4f);
-            MakeTxt("RgbLbl", dc.transform, new Vector2( 150f, 196f), new Vector2(276f, 30f), "RectifiedVST 左眼", 20.5f, labelMuted, TextAlignmentOptions.Center, font, false, -4f);
-
-            Image depFr = MakeSpriteRect("DepFrame", dc.transform, new Vector2(-150f, 96f), new Vector2(284f, 168f),
-                new Color(0.02f, 0.03f, 0.06f, 0.94f), g.chipBody, true, -3f, ppuMult: 1.4f);
-            MakeSpriteRect("DepRim", depFr.transform, Vector2.zero, new Vector2(284f, 168f),
-                new Color(1f, 1f, 1f, 0.14f), g.chipRim, true, -0.5f, ppuMult: 1.4f);
-            Image rgbFr = MakeSpriteRect("RgbFrame", dc.transform, new Vector2( 150f, 96f), new Vector2(284f, 168f),
-                new Color(0.02f, 0.03f, 0.06f, 0.94f), g.chipBody, true, -3f, ppuMult: 1.4f);
-            MakeSpriteRect("RgbRim", rgbFr.transform, Vector2.zero, new Vector2(284f, 168f),
-                new Color(1f, 1f, 1f, 0.14f), g.chipRim, true, -0.5f, ppuMult: 1.4f);
-            ctrl.depthPreviewRawImage = MakeRawImg("DepthPreview", dc.transform, new Vector2(-150f, 96f), new Vector2(268f, 152f), g.rawPlaceholder, -4f);
-            ctrl.rgbPreviewRawImage   = MakeRawImg("RgbPreview",   dc.transform, new Vector2( 150f, 96f), new Vector2(268f, 152f), g.rawPlaceholder, -4f);
-
-            // Spacious recessed telemetry card with generous Retina typography!
-            Image mBox = MakeSpriteRect("MetricsBox", dc.transform, new Vector2(0f, -74f), new Vector2(584f, 152f),
-                new Color(0.03f, 0.04f, 0.07f, 0.56f), g.chipBody, true, -3f, ppuMult: 1.25f);
-            MakeSpriteRect("MetricsRim", mBox.transform, Vector2.zero, new Vector2(584f, 152f),
-                new Color(1f, 1f, 1f, 0.12f), g.chipRim, true, -0.5f, ppuMult: 1.25f);
-            ctrl.diagMetricsText = MakeTxt("MetricsTxt", mBox.transform, Vector2.zero, new Vector2(544f, 132f),
-                "等待 SpatialML 数据...", 21.0f, new Color(0.92f, 0.96f, 1.00f), TextAlignmentOptions.MidlineLeft, font, false, -2f);
-            ctrl.diagMetricsText.textWrappingMode = TextWrappingModes.Normal;
-            ctrl.diagMetricsText.lineSpacing = 12f;
-
-            // VisionOS Recessed Segmented Source Switcher (RGB+Depth | Pure RGB | XR Hands)
-            MakeTxt("SrcTitle", dc.transform, new Vector2(0f, -174f), new Vector2(584f, 30f), "追踪源热切 A/B 对比", 21.0f, labelMuted, TextAlignmentOptions.MidlineLeft, font, false, -4f);
-            Image segTray = MakeSpriteRect("SrcTray", dc.transform, new Vector2(0f, -220f), new Vector2(584f, 60f),
-                new Color(0.02f, 0.03f, 0.06f, 0.58f), g.pillSmBody, true, -3f, ppuMult: 26f / 30f);
-            MakeSpriteRect("SrcTrayRim", segTray.transform, Vector2.zero, new Vector2(584f, 60f),
-                new Color(1f, 1f, 1f, 0.12f), g.pillSmRim, true, -0.5f, ppuMult: 26f / 30f);
-
-            string[] sNames = { "RGB+深度", "纯RGB", "XR Hands" };
-            ctrl.trackingSourceBtnBgs  = new Image[3];
-            ctrl.trackingSourceBtnRims = new Image[3];
-            for (int i = 0; i < 3; i++)
-            {
-                Image b = MakeGlassButton($"SrcBtn_{i}", dc.transform, new Vector2(-190f + i * 190f, -220f), new Vector2(184f, 48f),
-                    new Color(0f, 0f, 0f, 0f), g.pillSmBody, out Image rim, g.pillSmRim, ppuMult: 26f / 24f);
-                ctrl.trackingSourceBtnBgs[i]  = b;
-                ctrl.trackingSourceBtnRims[i] = rim;
-                MakeTxt($"SL_{i}", b.transform, Vector2.zero, new Vector2(170f, 36f), sNames[i], 21.5f, Color.white, TextAlignmentOptions.Center, font, true, -2f);
-            }
-
-            // Bottom symmetric dual toggle pills: ONNX Frontend + Standalone Hologram Preview
-            ctrl.onnxToggleBtnBg = MakeGlassButton("OnnxToggleBtn", dc.transform, new Vector2(-150f, -292f), new Vector2(284f, 52f),
-                new Color(0.10f, 0.68f, 0.46f, 0.28f), g.pillSmBody, out _, g.pillSmRim, ppuMult: 26f / 26f);
-            ctrl.onnxToggleBtnLabel = MakeTxt("OnnxLbl", ctrl.onnxToggleBtnBg.transform, Vector2.zero, new Vector2(260f, 36f),
-                "端侧 ONNX：开启", 20.5f, new Color(0.84f, 1.00f, 0.92f), TextAlignmentOptions.Center, font, true, -2f);
-
-            ctrl.hologramToggleBtnBg = MakeGlassButton("HologramToggleBtn", dc.transform, new Vector2(150f, -292f), new Vector2(284f, 52f),
-                new Color(0.14f, 0.56f, 0.78f, 0.34f), g.pillSmBody, out _, g.pillSmRim, ppuMult: 26f / 26f);
-            ctrl.hologramToggleBtnLabel = MakeTxt("HologramLbl", ctrl.hologramToggleBtnBg.transform, Vector2.zero, new Vector2(260f, 36f),
-                "无实物全息：开启", 20.5f, new Color(0.84f, 0.96f, 1.00f), TextAlignmentOptions.Center, font, true, -2f);
-
-            diagRoot.SetActive(false);
 
             // =========================================================================
             // 5. V4 RETINA TWO-SEGMENT INDUSTRIAL 3D FLOATING PART CALLOUT TAG!

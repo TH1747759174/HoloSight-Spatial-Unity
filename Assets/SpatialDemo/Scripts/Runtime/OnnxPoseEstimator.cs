@@ -27,6 +27,71 @@ namespace SpatialDemo.Runtime
         [Header("ONNX Model Asset (Assets/Holosight/Models_ML/holosight_pose_net.onnx)")]
         public ModelAsset poseModelAsset;
         public bool preferGpuCompute = true;
+        [Tooltip("A/B: disable to use the original V6 device sampling and distance policy.")]
+        public bool guardedPose = true;
+        [Tooltip("Rank both axis directions against the CAD atlas in the guarded device path.")]
+        public bool resolveOrientation = true;
+        [Tooltip("Use visible CAD fragments to recover a recently occluded controller.")]
+        public bool recoverOcclusion = true;
+        private Hac016Orientation _orientation;
+        public void BindOrientationAtlas(JoyConImageMatcher atlas) => _orientation ??= new Hac016Orientation(atlas);
+        public float LastAtlasCost { get; private set; }
+        public float LastAtlasMs { get; private set; }
+        public bool LastAtlasUsed { get; private set; }
+        public bool LastRecovered { get; private set; }
+        public bool LastDirect { get; private set; }
+        public bool PartialFit { get; private set; }
+        public bool Occluded { get; private set; }
+        public float Covered { get; private set; }
+        internal Pose? RecoveryHint;
+        internal bool InRecovery;
+        internal bool Returning;
+
+        bool TryPartial(in RgbView image, in DepthFrame depth, Pose previous, out Pose pose)
+        {
+            long start=System.Diagnostics.Stopwatch.GetTimestamp();
+            bool matched=_orientation.Recover(image,depth,previous,out pose,out var error,
+                out var covered,out var blocked,out var measuredZ);
+            LastAtlasMs+=(float)((System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency);
+            Covered=covered;
+            Occluded=blocked && !matched;
+            if(!matched)return false;
+            PartialFit=LastAtlasUsed=LastDirect=true;
+            LastAtlasCost=error;
+            LastCandidateZ=pose.position.z;
+            LastDepthUsedForZ=measuredZ;
+            return true;
+        }
+        public bool LastRefined { get; private set; }
+        public float LastFinalReprojection { get; private set; }
+        public float LastRefineMs { get; private set; }
+        private bool Guarded => !UseEditorSolver && guardedPose;
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private void Awake()
+        {
+            try
+            {
+                using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+                using var intent = activity.Call<AndroidJavaObject>("getIntent");
+                recoverOcclusion = intent.Call<bool>("getBooleanExtra", "holosight_recovery", recoverOcclusion);
+                resolveOrientation = intent.Call<bool>("getBooleanExtra", "holosight_orientation", resolveOrientation);
+                guardedPose = intent.Call<bool>("getBooleanExtra", "holosight_guarded", guardedPose);
+            }
+            catch (Exception e) { Debug.LogWarning($"[HoloSight] A/B override unavailable: {e.Message}"); }
+            Debug.Log($"[HoloSight] guardedPose={guardedPose} orientation={resolveOrientation} recovery={recoverOcclusion}");
+        }
+#endif
+
+#if UNITY_EDITOR
+        [NonSerialized] public bool simulateDevice;
+        [NonSerialized] public float simulatedNocsScale = 1f;
+        private bool UseEditorSolver => !simulateDevice;
+#else
+        private const bool UseEditorSolver = false;
+#endif
+        public float LastCandidateZ { get; private set; }
 
         // Diagnostics Telemetry
         public bool IsModelLoaded { get; private set; }
@@ -83,6 +148,32 @@ namespace SpatialDemo.Runtime
         {
             TryInitialize();
         }
+
+#if UNITY_EDITOR
+        // The same GN implementation as the player, with exact 3D/2D pairs to isolate scale ambiguity.
+        public float ProbeDepth(float distance, float contraction, float depth, bool joint)
+        {
+            _pnpModel.Clear(); _pnpUvCv.Clear(); _kabschModel.Clear(); _kabschCamCv.Clear();
+            for (int y = -9; y <= 9; y++)
+            for (int x = -5; x <= 5; x++)
+            {
+                Vector3 pt = new Vector3(x * 0.003f, y * 0.005f, 0.002f * Mathf.Cos(x + y));
+                Vector3 p = pt + Vector3.forward * distance;
+                _pnpWeight[_pnpModel.Count] = 1f;
+                _pnpModel.Add(pt * contraction);
+                _pnpUvCv.Add(new Vector2(159.75f + 203.5f * p.x / p.z, 119.75f + 203.5f * p.y / p.z));
+                _kabschModel.Add(pt * contraction);
+                _kabschCamCv.Add(p * (depth / distance));
+            }
+            Vector3 tr = Vector3.forward * distance;
+            Quaternion rot = Quaternion.identity;
+            RefinePoseGaussNewton(ref rot, ref tr, 203.5f, 203.5f, 159.75f, 119.75f, joint, 10, out _, out _);
+            return tr.z;
+        }
+
+        public void ReleaseBenchmark() => ReleaseResources();
+        public void ResetBenchmarkSeed() => _rng = 0x9E3779B9u;
+#endif
 
         private void OnDisable()
         {
@@ -155,9 +246,20 @@ namespace SpatialDemo.Runtime
             unityCamRot = Quaternion.identity;
             inliers = 0;
             LastMedianReprojPx = 99f;
+            LastInferenceMs = 0f;
             LastDepthZResidualMm = 0f;
             LastDepthUsedForZ = false;
             LastMonocularZ = 0f;
+            LastCandidateZ = LastFinalReprojection = float.NaN;
+            LastRefined = false;
+            LastAtlasUsed = LastRecovered = LastDirect = false;
+            PartialFit=Occluded=false;
+            Covered=0;
+            LastAtlasMs = 0;
+            LastAtlasCost = 2f;
+            LastRefineMs = 0;
+            LastInliers = LastDepthPointCount = LastForegroundPixels = LastBlobPixels = 0;
+            LastBlobDepthZ = float.NaN;
 
             if (!IsModelLoaded && !TryInitialize()) return false;
             if (!leftView.IsValid) return false;
@@ -218,6 +320,10 @@ namespace SpatialDemo.Runtime
 
             LastInferenceMs = (float)((System.Diagnostics.Stopwatch.GetTimestamp() - t0) * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
 
+#if UNITY_EDITOR
+            if (simulateDevice && simulatedNocsScale != 1f)
+                for (int i = 0; i < nocsData.Length; i++) nocsData[i] *= simulatedNocsScale;
+#endif
             // 2. Decode ALL 4 semantic classes + logit confidence margin (matches refine_observation_stereo.py!)
             int fgCount = 0;
             int handCount = 0;
@@ -244,6 +350,27 @@ namespace SpatialDemo.Runtime
             LastHandPixels = handCount;
             LastBlobPixels = 0;
             LastBlobDepthZ = float.NaN;
+            bool canRecover=Guarded && resolveOrientation && recoverOcclusion && _orientation!=null &&
+                RecoveryHint.HasValue && fgCount>=24;
+            Pose local = Pose.identity;
+            bool hasLocal = canRecover && (handCount > 60 || InRecovery) &&
+                TryPartial(leftView,useDepth ? depthFrame : default,RecoveryHint.Value,out local);
+            if (Occluded) return false;
+            // Once a complete silhouette is visible, give it priority over an
+            // ambiguous fragment. Never let a run of partial views self-confirm a flip.
+            if (hasLocal && (Covered >= .29f || fgCount < 40))
+            {
+                unityCamPos = local.position;
+                unityCamRot = local.rotation;
+                return true;
+            }
+            float localCost = LastAtlasCost;
+            bool localDepth = LastDepthUsedForZ;
+            if (hasLocal)
+            {
+                LastAtlasUsed = LastDirect = PartialFit = LastDepthUsedForZ = false;
+                LastCandidateZ = float.NaN;
+            }
             if (fgCount < 40) { LastInliers = 0; return false; }
 
             // 2.5 REAL-WORLD CONNECTED-COMPONENT BLOB ISOLATION (0.2ms on 80x60 grid!):
@@ -251,7 +378,7 @@ namespace SpatialDemo.Runtime
             int bestBlobId = -1;
             int blobMinX = 0, blobMaxX = InputW - 1, blobMinY = 0, blobMaxY = InputH - 1;
             int blobFgCount = fgCount;
-            bool useBlobFilter = !Application.isEditor;
+            bool useBlobFilter = !UseEditorSolver;
             bool canUseDepth = useDepth && depthFrame.IsValid;
             Matrix4x4 depthFromRgb = canUseDepth ? depthFrame.DepthToRgb.inverse : Matrix4x4.identity;
             Matrix4x4 rgbFromDepth = canUseDepth ? depthFrame.DepthToRgb : Matrix4x4.identity;
@@ -290,6 +417,22 @@ namespace SpatialDemo.Runtime
             int xStart = useBlobFilter ? blobMinX : 0;
             int xEnd   = useBlobFilter ? blobMaxX : (InputW - 1);
 
+            // Count the exact accepted pixels (the coarse grid uses a different logit cutoff).
+            // Midpoints of equal intervals cover the last rows even at 601..1199 pixels.
+            int eligible = 0;
+            if (Guarded)
+            {
+                for (int y = yStart; y <= yEnd; y++)
+                for (int x = xStart; x <= xEnd; x++)
+                {
+                    if (useBlobFilter && _blobLabel[(y >> 2) * GridW + (x >> 2)] != bestBlobId) continue;
+                    byte label = LatestSegMask[y * InputW + x];
+                    if (label == 1 || label == 2) eligible++;
+                }
+            }
+            int target = Mathf.Min(600, eligible);
+            int depthTarget = Mathf.Min(240, target);
+            int depthIndex = 0;
             for (int y = yStart; y <= yEnd; y++)
             {
                 int row = y * InputW;
@@ -300,8 +443,12 @@ namespace SpatialDemo.Runtime
                     int i = row + x;
                     byte cls = LatestSegMask[i];
                     if (cls != 1 && cls != 2) continue;
-                    if ((seenFg++ % stride) != 0) continue;
                     if (_pnpModel.Count >= 600) break;
+                    if (Guarded)
+                    {
+                        if (seenFg++ != TrackingPolicy.SampleIndex(_pnpModel.Count, eligible, target)) continue;
+                    }
+                    else if (seenFg++ % stride != 0) continue;
 
                     Vector3 mPt = new Vector3(
                         nocsData[i] * NocsScale,
@@ -315,6 +462,11 @@ namespace SpatialDemo.Runtime
 
                     if (canUseDepth && _kabschModel.Count < 240)
                     {
+                        if (Guarded)
+                        {
+                            if (pIdx != TrackingPolicy.SampleIndex(depthIndex, target, depthTarget)) continue;
+                            depthIndex++;
+                        }
                         float uRgb = x * scaleX;
                         float vUnity = (leftView.Height - 1f) - y * scaleY;
                         Vector3 rayRgb = new Vector3(
@@ -356,6 +508,54 @@ namespace SpatialDemo.Runtime
             float blobDepthZ = (canUseDepth && _kabschCamCv.Count >= 6) ? ComputeRobustForegroundDepthZ(_kabschCamCv) : float.NaN;
             LastBlobDepthZ = blobDepthZ;
 
+            Pose cad = Pose.identity;
+            bool matched = false;
+            float score = 2f;
+            if (Guarded && resolveOrientation && _orientation != null && useBlobFilter)
+            {
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                _orientation.Reacquiring = recoverOcclusion && Returning;
+                matched = _orientation.Match(leftView, LatestSegMask, xStart,yStart,xEnd,yEnd,
+                    hasPrior, priorUnityPos, priorUnityRot,out cad,out score,out bool panel);
+                LastAtlasMs += (float)((System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency);
+                LastAtlasCost = score;
+                if (panel) return false;
+                // A shortened outline can resemble a complete, smaller handpiece.
+                // Prefer the supported fragment if that interpretation jumps in Z.
+                bool cropped = localDepth && localCost < .13f &&
+                    Mathf.Abs(cad.position.z - local.position.z) > .024f && localCost < score + .02f;
+                if (hasLocal && (!matched || score > .155f || cropped))
+                {
+                    PartialFit = LastAtlasUsed = LastDirect = true;
+                    LastDepthUsedForZ = localDepth;
+                    LastAtlasCost = localCost;
+                    LastCandidateZ = local.position.z;
+                    unityCamPos = local.position;
+                    unityCamRot = local.rotation;
+                    return true;
+                }
+                // Require independent support from image shape and foreground segmentation.
+                // A high quality CAD fit avoids twelve expensive 6-DoF initializations.
+                bool distinctive = score < .135f && _pnpModel.Count >= 80 &&
+                    (!hasPrior || Quaternion.Angle(priorUnityRot, cad.rotation) < 55f);
+                bool supported = hasPrior && _pnpModel.Count >= 100 && _kabschCamCv.Count >= 32 &&
+                    Mathf.Abs(blobDepthZ + .015f - priorUnityPos.z) < .045f &&
+                    Vector3.Distance(cad.position, priorUnityPos) < .045f &&
+                    Quaternion.Angle(priorUnityRot, cad.rotation) < 36f;
+                if (matched && (distinctive || supported))
+                {
+                    AdjustAtlasRange(ref cad, blobDepthZ);
+                    if (distinctive || LastDepthUsedForZ)
+                    {
+                        LastDirect = LastAtlasUsed = true;
+                        LastCandidateZ = cad.position.z;
+                        unityCamPos = cad.position;
+                        unityCamRot = cad.rotation;
+                        return true;
+                    }
+                }
+            }
+
             // 4. Generate candidate initial seeds in OpenCV camera frame (R_cv, t_cv) and refine!
             Quaternion bestR = Quaternion.identity;
             Vector3 bestT = new Vector3(0f, 0f, 0.38f);
@@ -363,7 +563,7 @@ namespace SpatialDemo.Runtime
             float bestMedErr = 999f;
             bool hasPriorValid = false;
             Quaternion priorRCv = Quaternion.identity;
-            bool useJoint3dInGn = canUseDepth && Application.isEditor && _kabschModel.Count >= 12;
+            bool useJoint3dInGn = canUseDepth && UseEditorSolver && _kabschModel.Count >= 12;
 
             // Candidate B FIRST when tracking is active: 100% DETERMINISTIC warm-start
             if (hasPrior)
@@ -399,10 +599,10 @@ namespace SpatialDemo.Runtime
 
             // Candidate C: Multi-Orientation Seed (12 orientations covering upright, sideways, upside-down & front/back!)
             // Seeded directly at the isolated blob's exact 3D depth centroid (eliminates 0.12m nose-collapse completely!)
-            if (bestInliers < _pnpModel.Count * 0.45f || (!Application.isEditor && bestMedErr > 4.2f))
+            if (bestInliers < _pnpModel.Count * 0.45f || (!UseEditorSolver && bestMedErr > 4.2f))
             {
                 ComputeMonocularCentroidSeed(fxCv, fyCv, cxCv, cyCv, blobDepthZ, out Vector3 monoT);
-                Vector3[] eulerSeeds = Application.isEditor
+                Vector3[] eulerSeeds = UseEditorSolver
                     ? new[] { new Vector3(0, 0, 0), new Vector3(0, 90, 0), new Vector3(0, 180, 0), new Vector3(0, -90, 0) }
                     : new[]
                     {
@@ -423,47 +623,33 @@ namespace SpatialDemo.Runtime
                 }
             }
 
-            LastInliers = bestInliers;
             LastMedianReprojPx = bestMedErr;
             LastMonocularZ = bestT.z;
-            float minZ = Application.isEditor ? 0.08f : 0.16f;
-            float maxZ = Application.isEditor ? 2.20f : 1.45f;
-            float maxErrPx = Application.isEditor ? 6.5f : 11.0f;
-            int minInl = Application.isEditor ? 24 : 18;
+            float minZ = UseEditorSolver ? 0.08f : 0.16f;
+            float maxZ = UseEditorSolver ? 2.20f : 1.45f;
+            float maxErrPx = UseEditorSolver ? 6.5f : 11.0f;
+            int minInl = UseEditorSolver ? 24 : 18;
 
-            // Compute exact 2D isolated-blob centroid & physical area-Z (A_joycon ≈ 0.0036 m² -> agrees with PICO Depth to ~3%!)
+            // Area and centroid remain fallbacks for scale collapse, not physical ground truth.
             Vector2 blobUvMean = Vector2.zero;
             for (int i = 0; i < _pnpUvCv.Count; i++) blobUvMean += _pnpUvCv[i];
             if (_pnpUvCv.Count > 0) blobUvMean /= _pnpUvCv.Count;
-            float areaZ = Mathf.Clamp(Mathf.Sqrt(fxCv * fyCv * 0.0036f / Mathf.Max(40f, blobFgCount)), 0.18f, 1.15f);
+            float areaZ = TrackingPolicy.AreaZ(fxCv, fyCv, blobFgCount);
 
             float outZ = bestT.z;
-            if (!Application.isEditor)
+            if (!UseEditorSolver)
             {
                 // Reject tiny bright wall specks (< 180px or < 80 inliers) AND giant merged white walls (> 3400px with bad reproj)!
-                if (blobFgCount < 180 || bestInliers < 80 || bestMedErr > 8.5f || (blobFgCount > 3400 && bestMedErr > 7.5f))
+                if (!TrackingPolicy.ValidBlob(blobFgCount, bestInliers, bestMedErr))
                     bestInliers = 0;
 
                 if (bestInliers >= 80 && bestMedErr <= 8.5f && bestT.z > 0.025f && bestT.z < 2.20f)
                 {
                     // Cross-check DepthOperator against physical areaZ: rejects background wall bleed-through (0.82~1.19m when hand is at 0.35m)!
-                    bool depthConsistent = canUseDepth && !float.IsNaN(blobDepthZ) &&
-                        blobDepthZ >= minZ && blobDepthZ <= maxZ &&
-                        blobDepthZ >= areaZ * 0.62f && blobDepthZ <= areaZ * 1.48f;
-
-                    if (depthConsistent)
-                    {
+                    LastDepthUsedForZ = canUseDepth && TrackingPolicy.PlausibleDepth(blobDepthZ, areaZ);
+                    outZ = TrackingPolicy.BlendZ(areaZ, blobDepthZ, LastDepthUsedForZ);
+                    if (LastDepthUsedForZ)
                         LastDepthZResidualMm = Mathf.Abs(bestT.z - blobDepthZ) * 1000f;
-                        // Smooth 72% front-surface metric depth + 28% rock-steady areaZ eliminates depth-edge jitter ("不飘")!
-                        outZ = Mathf.Lerp(areaZ, blobDepthZ, 0.72f);
-                        LastDepthUsedForZ = true;
-                    }
-                    else
-                    {
-                        // Wall bleed-through or Pure-RGB mode: lock cleanly to physical silhouette areaZ (zero teleporting to back wall!)
-                        outZ = areaZ;
-                        LastDepthUsedForZ = false;
-                    }
 
                     // Anchor 3D translation to the exact 2D Joy-Con blob ray × physical metric depth (cancels NOCS scale shrinkage cleanly!)
                     float blobRayX = (blobUvMean.x - cxCv) / fxCv;
@@ -474,12 +660,22 @@ namespace SpatialDemo.Runtime
                     float rayX = Mathf.Lerp(pnpRayX, blobRayX, blobW);
                     float rayY = Mathf.Lerp(pnpRayY, blobRayY, blobW);
                     bestT = new Vector3(rayX * outZ, rayY * outZ, outZ);
+                    // Keep the accepted 2D solution as an independent fallback. Only run
+                    // two joint iterations on coherent near-surface depths after wall rejection.
+                    if (Guarded && LastDepthUsedForZ && _kabschCamCv.Count >= 24)
+                    {
+                        long begin = System.Diagnostics.Stopwatch.GetTimestamp();
+                        LastRefined = TryMetricRefinement(ref bestR, ref bestT, blobDepthZ, fxCv, fyCv, cxCv, cyCv);
+                        LastRefineMs = (float)((System.Diagnostics.Stopwatch.GetTimestamp() - begin) *
+                            (1000.0 / System.Diagnostics.Stopwatch.Frequency));
+                    }
+                    if (Guarded) LastFinalReprojection = Reprojection(bestR, bestT, fxCv, fyCv, cxCv, cyCv);
                 }
 
                 if (Time.unscaledTime >= _nextTrackDiagLogTime)
                 {
                     _nextTrackDiagLogTime = Time.unscaledTime + 2.0f;
-                    Debug.Log($"[HoloSight TRACK] fg={fgCount} blob={blobFgCount} pnp={_pnpModel.Count} inl={bestInliers} medPx={bestMedErr:F1} monoZ={LastMonocularZ:F2}m depZ={(float.IsNaN(blobDepthZ) ? -1f : blobDepthZ):F2}m areaZ={areaZ:F2}m outZ={bestT.z:F2}m useDep={LastDepthUsedForZ} kabsch={_kabschModel.Count}");
+                    Debug.Log($"[HoloSight TRACK] fg={fgCount} blob={blobFgCount} pnp={_pnpModel.Count} inl={bestInliers} medPx={bestMedErr:F1} monoZ={LastMonocularZ:F2}m depZ={(float.IsNaN(blobDepthZ) ? -1f : blobDepthZ):F2}m areaZ={areaZ:F2}m outZ={bestT.z:F2}m useDep={LastDepthUsedForZ} guarded={guardedPose} refined={LastRefined} refineMs={LastRefineMs:F2} finalPx={LastFinalReprojection:F2} kabsch={_kabschModel.Count}");
                 }
             }
             else if (useJoint3dInGn)
@@ -487,12 +683,25 @@ namespace SpatialDemo.Runtime
                 LastDepthUsedForZ = true;
             }
 
-            if (bestInliers < minInl || bestT.z < minZ || bestT.z > maxZ || bestMedErr > maxErrPx)
-                return false;
-
-            CvToUnityPose(bestR, bestT, out unityCamPos, out unityCamRot);
+            LastCandidateZ = bestT.z;
+            LastInliers = bestInliers;
+            bool valid = bestInliers >= minInl && bestT.z >= minZ && bestT.z <= maxZ && bestMedErr <= maxErrPx;
+            if (valid) CvToUnityPose(bestR, bestT, out unityCamPos, out unityCamRot);
+            if (matched && (valid || (score < .18f && _pnpModel.Count>=80)) &&
+                (!hasPrior || score < .125f || Quaternion.Angle(cad.rotation, priorUnityRot) < 55f))
+            {
+                LastAtlasUsed = true;
+                LastRecovered = !valid;
+                unityCamRot = cad.rotation;
+                if (!valid)
+                {
+                    AdjustAtlasRange(ref cad, blobDepthZ);
+                    unityCamPos = cad.position;
+                    LastCandidateZ = unityCamPos.z;
+                }
+            }
             inliers = bestInliers;
-            return true;
+            return valid || LastRecovered;
         }
 
         /// <summary>
@@ -598,7 +807,7 @@ namespace SpatialDemo.Runtime
             int cnt = 0;
             float errSum = 0f;
             int validCnt = 0;
-            float inlThreshPx = Application.isEditor ? 3.5f : 5.5f;
+            float inlThreshPx = UseEditorSolver ? 3.5f : 5.5f;
             for (int k = 0; k < n; k++)
             {
                 Vector3 pCam = rot * _pnpModel[k] + trans;
@@ -614,6 +823,72 @@ namespace SpatialDemo.Runtime
             }
             inliers = cnt;
             medianErrPx = validCnt > 0 ? (errSum / validCnt) : 99f;
+        }
+
+        // Front quantile measures the shell, whereas the atlas origin is inside it.
+        // Bound the correction by the projected half extents and reject wall / hand depth.
+        private void AdjustAtlasRange(ref Pose cad, float surface)
+        {
+            float z = cad.position.z;
+            if (!TrackingPolicy.PlausibleDepth(surface, z) || _kabschCamCv.Count < 24) return;
+            int support = 0;
+            for (int i=0;i<_kabschCamCv.Count;i++)
+                if (Mathf.Abs(_kabschCamCv[i].z-surface)<.034f) support++;
+            if (support < _kabschCamCv.Count*.55f) return;
+            var localView=Quaternion.Inverse(cad.rotation)*cad.position.normalized;
+            float offset=.011f*Mathf.Abs(localView.z)+.016f*Mathf.Abs(localView.x)+.024f*Mathf.Abs(localView.y);
+            float corrected=surface+offset;
+            if (Mathf.Abs(corrected-z)>Mathf.Min(.068f,z*.18f)) return;
+            LastDepthUsedForZ=true;
+            LastDepthZResidualMm=1000*Mathf.Abs(corrected-z);
+            cad.position*=Mathf.Lerp(z,corrected,.75f)/z;
+        }
+
+        private float Reprojection(Quaternion rot, Vector3 tr, float fx, float fy, float cx, float cy)
+        {
+            float sum = 0f;
+            for (int i = 0; i < _pnpModel.Count; i++)
+            {
+                Vector3 p = rot * _pnpModel[i] + tr;
+                if (!(p.z > .01f)) return float.PositiveInfinity;
+                sum += Mathf.Min(25f, (new Vector2(p.x*fx/p.z+cx, p.y*fy/p.z+cy)-_pnpUvCv[i]).magnitude);
+            }
+            return sum / _pnpModel.Count;
+        }
+
+        private bool TryMetricRefinement(ref Quaternion rot, ref Vector3 tr, float surface,
+            float fx, float fy, float cx, float cy)
+        {
+            int n = _kabschCamCv.Count, keep = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (Mathf.Abs(_kabschCamCv[i].z - surface) > .035f) continue;
+                _kabschModel[keep] = _kabschModel[i];
+                _kabschCamCv[keep++] = _kabschCamCv[i];
+            }
+            if (keep < 24 || keep < n * .60f) return false;
+            _kabschModel.RemoveRange(keep, n - keep);
+            _kabschCamCv.RemoveRange(keep, n - keep);
+            // Fit the measured surface first. Only use rotation from the joint solve
+            // when it is consistent with the independent 2D fit.
+            var candidate = rot;
+            var pos = tr * (surface / tr.z);
+            RefinePoseGaussNewton(ref candidate, ref pos, fx, fy, cx, cy, true, 2, out _, out float error);
+            if (!IsFinite(pos) || !(Mathf.Abs(pos.z - surface) <= .025f)) return false;
+            if (Quaternion.Angle(rot, candidate) < 18f &&
+                error <= Reprojection(rot, tr, fx, fy, cx, cy) + .8f)
+            {
+                rot = candidate;
+                tr = pos;
+            }
+            else
+            {
+                // A coherent surface still gives a metric Z even when a contracted
+                // NOCS cloud cannot constrain rotation. Keep the fallback ray.
+                float z = Mathf.Lerp(tr.z, pos.z, .80f);
+                tr *= z / tr.z;
+            }
+            return true;
         }
 
         private int IsolatePrimaryJoyConBlob(in RgbView leftView, in DepthFrame depthFrame, bool canUseDepth,
@@ -737,7 +1012,7 @@ namespace SpatialDemo.Runtime
             mMean /= n; uvMean /= n;
 
             float estZ;
-            if (!Application.isEditor && !float.IsNaN(blobDepthZ) && blobDepthZ > 0.18f && blobDepthZ < 1.25f)
+            if (!UseEditorSolver && !float.IsNaN(blobDepthZ) && blobDepthZ > 0.18f && blobDepthZ < 1.25f)
             {
                 estZ = blobDepthZ;
             }

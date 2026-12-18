@@ -9,10 +9,10 @@ namespace Holosight.Vision
     public sealed class JoyConImageMatcher
     {
         public const int Size = 256;
-        const int W = 48, H = 88;
+        internal const int W = 48, H = 88;
         const int Cells = W*H;
-        const float SamplePitch = 1.64f;
-        const float ReferenceDepth = .90f;
+        internal const float SamplePitch = 1.64f;
+        internal const float ReferenceDepth = .90f;
         public const float VerticalFov = 40f;
         public static readonly float Focal = Size * .5f / Mathf.Tan(VerticalFov * .5f * Mathf.Deg2Rad);
 
@@ -22,7 +22,7 @@ namespace Holosight.Vision
             public float angle, scale;
             public int area;
         }
-        sealed class View
+        internal sealed class View
         {
             public float yaw,pitch;
             public Vector2 offset;
@@ -42,6 +42,7 @@ namespace Holosight.Vision
         readonly bool[] visited = new bool[Size*Size];
         readonly byte[] sample = new byte[Cells];
         View[] bank;
+        internal View[] ReferenceViews => bank;
         readonly RgbEdgeFit edgeFit=new();
         readonly CadAppearanceCheck verifier=new();
         internal CadAppearanceCheck Verifier => verifier;
