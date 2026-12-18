@@ -5,7 +5,7 @@ namespace Holosight.Vision
 {
     // The existing CAD atlas stores 48x88 class patches normalized by principal axis
     // and spread. Compare both axis signs; the rail and controls break the symmetry.
-    internal sealed class Hac016Orientation
+    internal sealed partial class Hac016Orientation
     {
         const int W = JoyConImageMatcher.W, Rows = JoyConImageMatcher.H / 2;
         const float Pitch = JoyConImageMatcher.SamplePitch / 34f;
@@ -198,6 +198,8 @@ namespace Holosight.Vision
             return cost <= .21f && pose.position.z >= .16f && pose.position.z <= .60f;
         }
 
+        internal bool Reacquiring;
+
         float Evaluate(in RgbView rgb, bool hasPrior, Quaternion prior, float mx, float my,
             float angle, float spread, out Pose pose, out float hidden)
         {
@@ -247,7 +249,13 @@ namespace Holosight.Vision
                 float error = (diff + 1.25f * feature) / (size + count);
                 float score = error;
                 if (hasPrior && score < best)
-                    score += .09f * Mathf.Min(1f, Quaternion.Angle(prior, Orientation(i, angle)) / 60f);
+                {
+                    float delta = Quaternion.Angle(prior, Orientation(i, angle));
+                    // A fragment can bias nearby pitch/yaw bins. Once the full shape
+                    // returns allow a better local view, preserving the opposite-side penalty.
+                    float weight = Reacquiring ? Mathf.Lerp(.018f,.09f,Mathf.InverseLerp(25f,60f,delta)) : .09f;
+                    score += weight * Mathf.Min(1f,delta/60f);
+                }
                 if (score < best) { best = score; cost = error; winner = i; }
             }
             if (winner < 0) return 2f;

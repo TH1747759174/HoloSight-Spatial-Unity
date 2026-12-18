@@ -136,6 +136,7 @@ namespace SpatialDemo.Editor
 
         public static void Run() => RunCore(false);
         public static void RunOrientation() => RunCore(true);
+        public static void RunOcclusion() => RunCore(true, true);
 
         static void CheckDistractors(OnnxPoseEstimator estimator)
         {
@@ -173,7 +174,7 @@ namespace SpatialDemo.Editor
             Require(extra == 0, "New false positive on background or distractor");
         }
 
-        static void RunCore(bool orientation)
+        static void RunCore(bool orientation, bool occlusion = false)
         {
             Require(Application.isBatchMode, "Run in a disposable batch-mode scene.");
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
@@ -212,7 +213,13 @@ namespace SpatialDemo.Editor
             var target = new RenderTexture(640, 480, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             cam.targetTexture = target;
             var tex = new Texture2D(640, 480, TextureFormat.RGBA32, false);
-            using var depth = new SimulatedDepthCamera(cam.transform) { SimulateNoise = false };
+            var depth = new SimulatedDepthCamera(cam.transform) { SimulateNoise = false };
+            if (occlusion)
+            {
+                OcclusionRegression.Schedule(ctrl, cam, target, tex, prop, depth);
+                return;
+            }
+            using var ownedDepth = depth;
             using var csv = new StreamWriter(orientation ? "Library/Rotation.csv" : "Library/TrackingRegression.csv");
             if (!orientation)
                 csv.WriteLine("sample,distance,yaw,white,scale,scenario,ok,fg,blob,inliers,monoZ,depZ,outZ,positionMm,rotationDeg,guarded,refined,refineMs");

@@ -31,6 +31,8 @@ namespace SpatialDemo.Runtime
         public bool guardedPose = true;
         [Tooltip("Rank both axis directions against the CAD atlas in the guarded device path.")]
         public bool resolveOrientation = true;
+        [Tooltip("Use visible CAD fragments to recover a recently occluded controller.")]
+        public bool recoverOcclusion = true;
         private Hac016Orientation _orientation;
         public void BindOrientationAtlas(JoyConImageMatcher atlas) => _orientation ??= new Hac016Orientation(atlas);
         public float LastAtlasCost { get; private set; }
@@ -38,6 +40,28 @@ namespace SpatialDemo.Runtime
         public bool LastAtlasUsed { get; private set; }
         public bool LastRecovered { get; private set; }
         public bool LastDirect { get; private set; }
+        public bool PartialFit { get; private set; }
+        public bool Occluded { get; private set; }
+        public float Covered { get; private set; }
+        internal Pose? RecoveryHint;
+        internal bool InRecovery;
+        internal bool Returning;
+
+        bool TryPartial(in RgbView image, in DepthFrame depth, Pose previous, out Pose pose)
+        {
+            long start=System.Diagnostics.Stopwatch.GetTimestamp();
+            bool matched=_orientation.Recover(image,depth,previous,out pose,out var error,
+                out var covered,out var blocked,out var measuredZ);
+            LastAtlasMs+=(float)((System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency);
+            Covered=covered;
+            Occluded=blocked && !matched;
+            if(!matched)return false;
+            PartialFit=LastAtlasUsed=LastDirect=true;
+            LastAtlasCost=error;
+            LastCandidateZ=pose.position.z;
+            LastDepthUsedForZ=measuredZ;
+            return true;
+        }
         public bool LastRefined { get; private set; }
         public float LastFinalReprojection { get; private set; }
         public float LastRefineMs { get; private set; }
@@ -51,11 +75,12 @@ namespace SpatialDemo.Runtime
                 using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
                 using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
                 using var intent = activity.Call<AndroidJavaObject>("getIntent");
+                recoverOcclusion = intent.Call<bool>("getBooleanExtra", "holosight_recovery", recoverOcclusion);
                 resolveOrientation = intent.Call<bool>("getBooleanExtra", "holosight_orientation", resolveOrientation);
                 guardedPose = intent.Call<bool>("getBooleanExtra", "holosight_guarded", guardedPose);
             }
             catch (Exception e) { Debug.LogWarning($"[HoloSight] A/B override unavailable: {e.Message}"); }
-            Debug.Log($"[HoloSight] guardedPose={guardedPose} orientation={resolveOrientation}");
+            Debug.Log($"[HoloSight] guardedPose={guardedPose} orientation={resolveOrientation} recovery={recoverOcclusion}");
         }
 #endif
 
@@ -228,6 +253,8 @@ namespace SpatialDemo.Runtime
             LastCandidateZ = LastFinalReprojection = float.NaN;
             LastRefined = false;
             LastAtlasUsed = LastRecovered = LastDirect = false;
+            PartialFit=Occluded=false;
+            Covered=0;
             LastAtlasMs = 0;
             LastAtlasCost = 2f;
             LastRefineMs = 0;
@@ -323,6 +350,27 @@ namespace SpatialDemo.Runtime
             LastHandPixels = handCount;
             LastBlobPixels = 0;
             LastBlobDepthZ = float.NaN;
+            bool canRecover=Guarded && resolveOrientation && recoverOcclusion && _orientation!=null &&
+                RecoveryHint.HasValue && fgCount>=24;
+            Pose local = Pose.identity;
+            bool hasLocal = canRecover && (handCount > 60 || InRecovery) &&
+                TryPartial(leftView,useDepth ? depthFrame : default,RecoveryHint.Value,out local);
+            if (Occluded) return false;
+            // Once a complete silhouette is visible, give it priority over an
+            // ambiguous fragment. Never let a run of partial views self-confirm a flip.
+            if (hasLocal && (Covered >= .29f || fgCount < 40))
+            {
+                unityCamPos = local.position;
+                unityCamRot = local.rotation;
+                return true;
+            }
+            float localCost = LastAtlasCost;
+            bool localDepth = LastDepthUsedForZ;
+            if (hasLocal)
+            {
+                LastAtlasUsed = LastDirect = PartialFit = LastDepthUsedForZ = false;
+                LastCandidateZ = float.NaN;
+            }
             if (fgCount < 40) { LastInliers = 0; return false; }
 
             // 2.5 REAL-WORLD CONNECTED-COMPONENT BLOB ISOLATION (0.2ms on 80x60 grid!):
@@ -466,11 +514,26 @@ namespace SpatialDemo.Runtime
             if (Guarded && resolveOrientation && _orientation != null && useBlobFilter)
             {
                 long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                _orientation.Reacquiring = recoverOcclusion && Returning;
                 matched = _orientation.Match(leftView, LatestSegMask, xStart,yStart,xEnd,yEnd,
                     hasPrior, priorUnityPos, priorUnityRot,out cad,out score,out bool panel);
-                LastAtlasMs = (float)((System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency);
+                LastAtlasMs += (float)((System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency);
                 LastAtlasCost = score;
                 if (panel) return false;
+                // A shortened outline can resemble a complete, smaller handpiece.
+                // Prefer the supported fragment if that interpretation jumps in Z.
+                bool cropped = localDepth && localCost < .13f &&
+                    Mathf.Abs(cad.position.z - local.position.z) > .024f && localCost < score + .02f;
+                if (hasLocal && (!matched || score > .155f || cropped))
+                {
+                    PartialFit = LastAtlasUsed = LastDirect = true;
+                    LastDepthUsedForZ = localDepth;
+                    LastAtlasCost = localCost;
+                    LastCandidateZ = local.position.z;
+                    unityCamPos = local.position;
+                    unityCamRot = local.rotation;
+                    return true;
+                }
                 // Require independent support from image shape and foreground segmentation.
                 // A high quality CAD fit avoids twelve expensive 6-DoF initializations.
                 bool distinctive = score < .135f && _pnpModel.Count >= 80 &&

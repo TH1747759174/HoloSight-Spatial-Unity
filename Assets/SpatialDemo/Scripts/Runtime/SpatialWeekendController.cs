@@ -261,6 +261,11 @@ namespace SpatialDemo.Runtime
         private bool _lastUseOnnx = true;
         private string _lastExtrinsics;
         private double _nextFrameDiag;
+        private double _recoveryUntil=double.NegativeInfinity;
+        private bool _confirmAfterLoss;
+        private double _returnUntil;
+        private Pose _pendingRecovery;
+        private double _pendingRecoveryAt;
         private double _lastVisualAxis = double.NegativeInfinity;
         private Quaternion _axisVelocity = Quaternion.identity;
         private Vector3 _uiCalibOffset = Vector3.zero;
@@ -1543,6 +1548,10 @@ namespace SpatialDemo.Runtime
 
         private void ResetDeviceTrack()
         {
+            _recoveryUntil=double.NegativeInfinity;
+            _confirmAfterLoss=false;
+            _returnUntil=0;
+            _pendingRecoveryAt=double.NegativeInfinity;
             _isRealPhysicalLock = _hasLock = _hasRawPrev = _hasOneEuro = _oeHasPendingSpike = false;
             _consecutiveMisses = 0;
             _rawWorldVel = Vector3.zero;
@@ -1609,7 +1618,10 @@ namespace SpatialDemo.Runtime
             if (device && _isRealPhysicalLock && _gate.Expired(now))
             {
                 Debug.Log($"[HoloSight LOST] ageMs={(now - _gate.LastAccepted) * 1000:F0} misses={_consecutiveMisses}");
+                double until=_gate.LastAccepted+.85;
                 ResetDeviceTrack();
+                _recoveryUntil=until;
+                _confirmAfterLoss=true;
             }
             if (!forceNow)
             {
@@ -1676,6 +1688,14 @@ namespace SpatialDemo.Runtime
 
             if (useOnnxFrontend && onnxEstimator != null)
             {
+                // The hint only locates a search window. It never keeps the lock alive.
+                bool recent = _isRealPhysicalLock || now < _recoveryUntil;
+                onnxEstimator.RecoveryHint=device && recent && onnxEstimator.recoverOcclusion ?
+                    new Pose(Quaternion.Inverse(camWorldPose.rotation)*(_rawPrevWorldPos-camWorldPose.position),
+                        Quaternion.Inverse(camWorldPose.rotation)*_rawPrevWorldRot) : (Pose?)null;
+                if (recent && onnxEstimator.Covered > .25f) _returnUntil = now + .24;
+                onnxEstimator.Returning=recent && now<_returnUntil;
+                onnxEstimator.InRecovery=_consecutiveMisses>0 || now<_recoveryUntil;
                 if (onnxEstimator.EstimatePose(leftView, depthFrame, wantDepth, _hasRawPrev, onnxPriorPos, onnxPriorRot,
                     out Vector3 pOnnx, out Quaternion rOnnx, out int inl))
                 {
@@ -1695,7 +1715,8 @@ namespace SpatialDemo.Runtime
                 _refiner.SetExternalSegmentationMask(null, 0, 0, 0);
             }
 
-            if (!hasSeed && _atlasLoaded && _atlasScratch != null)
+            bool occluded=device && useOnnxFrontend && onnxEstimator!=null && onnxEstimator.Occluded;
+            if (!occluded && !hasSeed && _atlasLoaded && _atlasScratch != null)
             {
                 SampleAtlasDownscale(leftView, _atlasScratch);
                 if (_atlasMatcher.EstimatePose(_atlasScratch, out var est))
@@ -1712,7 +1733,7 @@ namespace SpatialDemo.Runtime
                 priorCamRot = seedCamRot;
             }
 
-            if (hasSeed || _hasRawPrev)
+            if (!occluded && (hasSeed || _hasRawPrev))
             {
                 bool strongNeuralRgbd = wantDepth && hasSeed && onnxEstimator != null &&
                     seedInliers >= 240 && onnxEstimator.LastDepthPointCount >= 30 && onnxEstimator.LastMedianReprojPx <= 3.8f;
@@ -1902,11 +1923,24 @@ namespace SpatialDemo.Runtime
                     (Quaternion.Angle(camWorldPose.rotation * chosenCamRot, _rawPrevWorldRot)>55f ||
                      (_consecutiveMisses>=4 && !onnxEstimator.LastAtlasUsed)))
                     poseValid=false;
+                if (ranked && poseValid && onnxEstimator.recoverOcclusion && _confirmAfterLoss &&
+                    !strongAxis && !onnxEstimator.PartialFit)
+                {
+                    bool repeat = now-_pendingRecoveryAt < .16 &&
+                        Vector3.Distance(worldPos,_pendingRecovery.position)<.040f &&
+                        Quaternion.Angle(worldRot,_pendingRecovery.rotation)<25f;
+                    _pendingRecovery=new Pose(worldPos,worldRot);
+                    _pendingRecoveryAt=now;
+                    if (!repeat || (!onnxEstimator.LastAtlasUsed && onnxEstimator.LastHandPixels >
+                        2 * onnxEstimator.LastForegroundPixels)) poseValid=false;
+                }
                 bool relocalized = false;
                 if (poseValid && (!device || _gate.Accept(now, new Pose(worldPos, worldRot),
                     new Pose(_rawPrevWorldPos, _rawPrevWorldRot), _rawWorldVel, solveDt, _isRealPhysicalLock, out relocalized)))
                 {
                     accepted = true;
+                    _recoveryUntil=double.NegativeInfinity;
+                    _confirmAfterLoss=false;
                     if (relocalized) _hasRawPrev = _hasOneEuro = false;
                     _consecutiveMisses = 0;
                     _lastCamDistMeters = chosenCamPos.magnitude;
@@ -1940,7 +1974,8 @@ namespace SpatialDemo.Runtime
                     if (!_isRealPhysicalLock) PlaySfx(scanLockClip);
                     _isRealPhysicalLock = true;
                     _hasLock = true;
-                    _activeSourceTag = ranked && onnxEstimator.LastAtlasUsed
+                    _activeSourceTag = ranked && onnxEstimator.PartialFit ? "局部轮廓追踪"
+                        : ranked && onnxEstimator.LastAtlasUsed
                         ? (onnxEstimator.LastDirect ? "ONNX + CAD" : "CAD 朝向校正")
                         : _lastUsedLandmarks
                         ? (rightView.IsValid ? "双目特征" : "单目特征") + (_lastDepthAccepted ? "+深度" : "")
@@ -1972,7 +2007,8 @@ namespace SpatialDemo.Runtime
                     $"miss={_consecutiveMisses} solveMs={_lastSolveMs:F1} inferMs={inferMs:F1} " +
                     $"world={_lockedWorldPos:F4} display={GetCalibratedWorldPos():F4} " +
                     $"atlas={onnxEstimator?.LastAtlasUsed} direct={onnxEstimator?.LastDirect} " +
-                    $"cost={onnxEstimator?.LastAtlasCost:F3} atlasMs={onnxEstimator?.LastAtlasMs:F2}");
+                    $"cost={onnxEstimator?.LastAtlasCost:F3} atlasMs={onnxEstimator?.LastAtlasMs:F2} " +
+                    $"fragment={onnxEstimator?.PartialFit} blocked={onnxEstimator?.Occluded} cover={onnxEstimator?.Covered:F2}");
             }
         }
 
@@ -2778,7 +2814,9 @@ namespace SpatialDemo.Runtime
         public void OnClickDestroyAndRebuild()
         {
             _gate.Reset();
-            _lastVisualAxis = double.NegativeInfinity;
+            _lastVisualAxis = _recoveryUntil = _pendingRecoveryAt = double.NegativeInfinity;
+            _returnUntil = 0;
+            _confirmAfterLoss = false;
             _axisVelocity = Quaternion.identity;
             _lastFrameId = sensorBridge != null ? sensorBridge.FrameId : 0;
             _isRealPhysicalLock = false;
