@@ -471,18 +471,51 @@ namespace SpatialDemo.Editor
                 u.focus[i] = center;
             }
             // A separate prebuilt exterior is available in the stripped Android scene.
+            // Bake the FBX 100x scale directly into combined meter-scale meshes per material
+            // so PICO OS 6.3 AssimpLoader never rejects unscaled 1e-5m micro-meshes with Empty bounding box.
             u.shell = Node(c.transform, "PracticeShell");
             var src = prop.Find("PhysicalWhiteShell");
+            var byMat = new Dictionary<Material, List<CombineInstance>>();
             foreach (var filter in src.GetComponentsInChildren<MeshFilter>(true))
             {
-                var tf = Node(u.shell, filter.name);
-                tf.gameObject.layer = SimulatedRgbCamera.SceneLayer;
+                var mesh = filter.sharedMesh;
+                var mr = filter.GetComponent<MeshRenderer>();
+                if (!mesh || !mr) continue;
+                var mats = mr.sharedMaterials;
                 Matrix4x4 mat = prop.worldToLocalMatrix * filter.transform.localToWorldMatrix;
-                tf.localPosition = mat.GetColumn(3);
-                tf.localRotation = mat.rotation;
-                tf.localScale = mat.lossyScale;
-                tf.gameObject.AddComponent<MeshFilter>().sharedMesh = filter.sharedMesh;
-                tf.gameObject.AddComponent<MeshRenderer>().sharedMaterials = filter.GetComponent<MeshRenderer>().sharedMaterials;
+                int subCount = Mathf.Min(mesh.subMeshCount, mats.Length);
+                for (int s = 0; s < subCount; s++)
+                {
+                    var m = mats[s];
+                    if (!m) continue;
+                    if (!byMat.TryGetValue(m, out var list))
+                    {
+                        list = new List<CombineInstance>();
+                        byMat[m] = list;
+                    }
+                    list.Add(new CombineInstance { mesh = mesh, subMeshIndex = s, transform = mat });
+                }
+            }
+            int groupIdx = 0;
+            foreach (var kv in byMat)
+            {
+                string safeName = "PracticeShell_" + groupIdx++;
+                string path = BenchArt + safeName + ".asset";
+                Mesh combined = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+                if (!combined) { combined = new Mesh { name = safeName }; AssetDatabase.CreateAsset(combined, path); }
+                combined.Clear();
+                combined.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                combined.CombineMeshes(kv.Value.ToArray(), true, true, false);
+                combined.RecalculateNormals();
+                combined.RecalculateBounds();
+                var sz = combined.bounds.size;
+                if (Mathf.Max(sz.x, Mathf.Max(sz.y, sz.z)) < 0.002f) continue;
+                EditorUtility.SetDirty(combined);
+                var tf = Node(u.shell, safeName);
+                tf.gameObject.layer = SimulatedRgbCamera.SceneLayer;
+                tf.gameObject.AddComponent<MeshFilter>().sharedMesh = combined;
+                var r = tf.gameObject.AddComponent<MeshRenderer>();
+                r.sharedMaterial = kv.Key;
             }
         }
     }
